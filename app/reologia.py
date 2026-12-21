@@ -27,13 +27,12 @@ import numpy as np
 
 D_CORTE_UM = 125.0
 
-# Piso do IPS. O filme de água de Kwan e colaboradores, WFT = (excesso de água) / (área dos
-# sólidos), tem a mesma forma do IPS: na pasta de finos, com os mesmos sólidos, IPS = 2 · WFT.
-# Não vale para o WFT de argamassas, que divide pela área de todos os sólidos. Em pastas, a
-# resistência máxima ocorreu com WFT de 0,02 a 0,05 µm, valor sugerido como mínimo de dosagem
+# Abaixo deste IPS a API só avisa; ele não limita nenhum cálculo. O filme de água de Kwan e
+# colaboradores, WFT = (excesso de água) / (área dos sólidos), tem a mesma forma do IPS: na pasta
+# de finos, com os mesmos sólidos, IPS = 2 · WFT. Não vale para o WFT de argamassas, que divide
+# pela área de todos os sólidos. Em pastas, a resistência máxima ocorreu com WFT de 0,02 a 0,05 µm
 # (Kwan e Chen, J. Adv. Concr. Technol. 10(10), 332-344, 2012, DOI 10.3151/jact.10.332).
-# Lá a compacidade é medida; aqui é estimada, então o piso é uma referência.
-IPS_MINIMO_UM = 0.04
+# Lá a compacidade é medida; aqui é estimada, então o valor é uma referência.
 IPS_CONFORTO_UM = 0.10
 RAZAO_CLASSES = 2 ** 0.25
 Q_MAX_DENSIDADE = 0.37

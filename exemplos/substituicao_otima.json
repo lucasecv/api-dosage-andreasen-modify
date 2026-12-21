@@ -147,6 +147,5 @@
   "base": "massa",
   "teor_min_pct": 0,
   "teor_max_pct": 15,
-  "passo_pct": 1,
-  "criterio": "empacotamento"
+  "passo_pct": 1
 }

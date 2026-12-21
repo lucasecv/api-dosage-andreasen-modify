@@ -269,21 +269,19 @@ varredura de q e a sensibilidade, com o ótimo do `q` informado em `curva`.
 ```
 
 **Comparar os teores — `POST /traco/substituicao-otima`** (exemplo em `exemplos/substituicao_otima.json`).
-Recalcula o traço para cada teor, com a/ag constante. Dois critérios:
+Recalcula o traço para cada teor, com a/ag constante. O ótimo é o de **menor desvio em relação à curva**.
+`faixa_otima_pct` traz os teores vizinhos com desvio até 0,5 % maior, praticamente equivalentes.
 
-- `"criterio": "empacotamento"` (padrão): menor desvio em relação à curva. Entre teores a até 0,5 % desse
-  desvio, vence o de maior MPT e, se ainda empatar, o de maior IPS.
-- `"criterio": "pesos"`: maior `p_emp · (menor desvio / desvio) + p_ips · (IPS / maior IPS) + p_mpt · (MPT / maior MPT)`.
+Com o bombeamento ou a NBR 12655 ligados, teores que não os atendem não concorrem, se houver outros.
+IPS, MPT, resistência e atividade pozolânica não entram na escolha.
 
-Teores que não atendem ao bombeamento, à NBR 12655 ou ao IPS mínimo não concorrem, se houver outros.
-Resistência e atividade pozolânica não entram na conta.
+### O que a literatura diz sobre IPS e MPT
 
-### O que a literatura diz sobre IPS, MPT e empacotamento
-
-Não encontramos publicação com pesos numéricos para combinar R², IPS e MPT. Os pesos (0,6 / 0,1 / 0,3) são
-deste projeto. O que existe são estudos com o filme de água (WFT) e o filme de pasta (PFT), que têm a mesma
-forma do IPS e do MPT. Na pasta de finos, com os mesmos sólidos, **IPS = 2 · WFT**. Em argamassas a igualdade
-não vale: o WFT delas divide pela área de todos os sólidos, e o PFT separa finos e grossos em 75 µm, não em 125 µm.
+A API calcula o IPS e o MPT do traço para comparação; eles não alteram nenhum resultado. Não encontramos
+publicação que combine R², IPS e MPT em um só índice. O que existe são estudos com o filme de água (WFT) e o
+filme de pasta (PFT), que têm a mesma forma do IPS e do MPT. Na pasta de finos, com os mesmos sólidos,
+**IPS = 2 · WFT**. Em argamassas a igualdade não vale: o WFT delas divide pela área de todos os sólidos, e o
+PFT separa finos e grossos em 75 µm, não em 125 µm.
 
 - Fluidez: o WFT é o fator mais importante e o PFT é o segundo (Kwan e Li, *Combined effects of water film
   thickness and paste film thickness on rheology of mortar*, DOI 10.1617/s11527-012-9837-y).
@@ -291,8 +289,8 @@ não vale: o WFT delas divide pela área de todos os sólidos, e o PFT separa fi
   Chen, *J. Adv. Concr. Technol.* 10(10), 332-344, 2012, DOI 10.3151/jact.10.332) e perto de 0 em argamassas (Li, Chen e
   Kwan, *Advances in Cement Research* 25(3), 171-182, 2013, DOI 10.1680/adcr.12.00003).
 
-Por isso o IPS entra como **mínimo** (0,04 µm; aviso abaixo de 0,10 µm), e não como algo a maximizar ou
-minimizar. Nesses estudos a compacidade é medida; aqui é estimada, então o limite é uma referência.
+Por isso a API avisa quando o IPS do traço fica abaixo de 0,10 µm, sem mudar o traço. Nesses estudos a
+compacidade é medida; aqui é estimada, então o valor é uma referência.
 
 ## Limitações / próximos passos
 
