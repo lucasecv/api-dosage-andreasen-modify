@@ -33,6 +33,25 @@ teórica ocorre em q ≈ 0,37.
 > dentro de cada material, % em massa = % em volume (densidade uniforme). A mistura é
 > combinada em volume, como o modelo exige.
 
+## Interface web
+
+Abra `http://localhost:8000/` (ou o endereço publicado). Pela página você:
+
+- cadastra os materiais com a granulometria por ensaio, D10/D50/D90, Blaine ou curva típica;
+- salva e abre listas de materiais em JSON (e elas ficam guardadas no navegador);
+- calcula o traço, a varredura de q e a sensibilidade dos finos sem ensaio;
+- vê a verificação da NBR 12655 e o gráfico curva alvo × mistura;
+- exporta o traço para Excel (CSV).
+
+## Publicar no Render (gratuito)
+
+1. Crie uma conta em https://render.com entrando com o GitHub.
+2. Clique em **New > Blueprint** e escolha este repositório. O `render.yaml` já configura tudo.
+3. Ao terminar, a interface fica em `https://<nome>.onrender.com/`.
+
+No plano gratuito o serviço "dorme" após 15 min sem uso; o primeiro acesso depois disso
+leva cerca de 1 minuto.
+
 ## Executar
 
 ```bash

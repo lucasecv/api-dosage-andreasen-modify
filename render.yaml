@@ -1,0 +1,8 @@
+# Publicação no Render (render.com): New > Blueprint > escolha este repositório.
+services:
+  - type: web
+    name: api-dosagem-concreto
+    runtime: docker
+    plan: free
+    healthCheckPath: /saude
+    autoDeploy: true

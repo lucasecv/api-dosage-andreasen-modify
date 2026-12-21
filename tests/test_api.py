@@ -193,3 +193,8 @@ def test_sensibilidade_tudo_ensaio():
     req = json.loads(json.dumps(EXEMPLO))
     d = cliente.post("/traco/sensibilidade", json=req).json()
     assert d["cenarios"] == []
+
+
+def test_interface_web():
+    r = cliente.get("/")
+    assert r.status_code == 200 and "Dosagem de concreto" in r.text

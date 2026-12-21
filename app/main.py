@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from . import curvas_finos as cf
 from . import empacotamento as emp
@@ -160,6 +164,18 @@ def _pontos_curva(grade, alvo, mistura):
 
 
 # --------------------------------------------------------------------------- endpoints
+PAGINA = Path(__file__).parent / "static" / "index.html"
+
+
+app.mount("/static", StaticFiles(directory=PAGINA.parent), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def interface():
+    """Interface web para dosar."""
+    return FileResponse(PAGINA)
+
+
 @app.get("/saude")
 def saude():
     return {"status": "ok"}

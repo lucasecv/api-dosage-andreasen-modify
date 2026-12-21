@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Dosagem de concreto — Andreasen modificado</title>
+<script src="static/chart.umd.js"></script>
+<style>
+  :root { --borda:#d6d9de; --fundo:#f6f7f9; --texto:#1d2330; --sec:#5b6372; --azul:#2a5bd7; --ok:#1d7a46; --erro:#b42318; --alerta:#9a6700; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--texto); background:var(--fundo); }
+  header { background:#fff; border-bottom:1px solid var(--borda); padding:14px 24px; display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header span { color:var(--sec); }
+  main { max-width:1280px; margin:0 auto; padding:20px 24px 60px; display:grid; gap:20px; }
+  section { background:#fff; border:1px solid var(--borda); border-radius:8px; padding:16px 18px; }
+  h2 { font-size:15px; margin:0 0 12px; }
+  h3 { font-size:14px; margin:16px 0 8px; }
+  .grade { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px 14px; }
+  label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--sec); }
+  label.check { flex-direction:row; align-items:center; gap:6px; color:var(--texto); font-size:13px; }
+  input, select, textarea { font:inherit; color:inherit; border:1px solid var(--borda); border-radius:5px; padding:5px 7px; background:#fff; }
+  textarea { font-family:ui-monospace, Consolas, monospace; font-size:12px; min-height:96px; width:100%; }
+  button { font:inherit; border:1px solid var(--borda); background:#fff; border-radius:6px; padding:7px 14px; cursor:pointer; }
+  button.prim { background:var(--azul); border-color:var(--azul); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .acoes { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+  .material { border:1px solid var(--borda); border-radius:6px; padding:12px; margin-bottom:10px; }
+  .material .topo { display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+  .material .topo label { flex:0 0 auto; }
+  .material .topo label.nome { flex:1 1 200px; }
+  .material .curva { margin-top:10px; display:grid; grid-template-columns:200px 1fr; gap:10px; align-items:start; }
+  .remover { margin-left:auto; color:var(--erro); border-color:transparent; }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  th, td { text-align:right; padding:5px 8px; border-bottom:1px solid var(--borda); }
+  th:first-child, td:first-child { text-align:left; }
+  th { font-size:12px; color:var(--sec); font-weight:600; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; margin-bottom:14px; }
+  .kpi { border:1px solid var(--borda); border-radius:6px; padding:8px 10px; }
+  .kpi b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
+  .kpi span { font-size:12px; color:var(--sec); }
+  .ok { color:var(--ok); font-weight:600; } .falha { color:var(--erro); font-weight:600; }
+  .avisos { margin:10px 0 0; padding-left:18px; color:var(--alerta); }
+  .erro { color:var(--erro); white-space:pre-wrap; }
+  .conclusao { padding:10px 12px; border-radius:6px; background:var(--fundo); margin-bottom:12px; }
+  .graf { position:relative; height:340px; }
+  .oculto { display:none; }
+  .dica { color:var(--sec); font-size:12px; margin:4px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dosagem de concreto por empacotamento</h1>
+  <span>Andreasen &amp; Andersen modificado · NBR 12655</span>
+  <span style="margin-left:auto"><a href="docs" target="_blank">Documentação da API</a></span>
+</header>
+<main>
+  <section>
+    <h2>Materiais</h2>
+    <div id="materiais"></div>
+    <div class="acoes">
+      <button id="btnAdd">+ Material</button>
+      <button id="btnExemplo">Carregar exemplo</button>
+      <button id="btnSalvar">Salvar materiais (JSON)</button>
+      <label class="check" style="cursor:pointer">
+        <span style="border:1px solid var(--borda);border-radius:6px;padding:7px 14px">Abrir materiais (JSON)</span>
+        <input id="arquivo" type="file" accept=".json" class="oculto">
+      </label>
+    </div>
+    <p class="dica">Os materiais ficam salvos neste navegador automaticamente.</p>
+  </section>
+
+  <section>
+    <h2>Parâmetros</h2>
+    <div class="grade">
+      <label>Módulo q<input id="q" type="number" step="0.01" value="0.25"></label>
+      <label>Dmin (µm) — opcional<input id="dmin" type="number" step="any"></label>
+      <label>Dmax (µm) — opcional<input id="dmax" type="number" step="any"></label>
+      <label>Relação água/aglomerante<input id="aag" type="number" step="0.01" value="0.45"></label>
+      <label>Teor de ar (%)<input id="ar" type="number" step="0.1" value="2"></label>
+      <label>Aditivo (% s/ aglomerante)<input id="aditivo" type="number" step="0.1" value="0"></label>
+      <label>Massa esp. do aditivo (kg/m³)<input id="rhoAditivo" type="number" value="1100"></label>
+    </div>
+    <h3>NBR 12655</h3>
+    <div class="grade">
+      <label>Classe de agressividade
+        <select id="classe"><option value="">Não verificar</option><option>I</option><option selected>II</option><option>III</option><option>IV</option></select></label>
+      <label>Tipo de concreto<select id="tipo"><option value="CA">Armado (CA)</option><option value="CP">Protendido (CP)</option></select></label>
+      <label>fck de projeto (MPa) — opcional<input id="fck" type="number" step="1"></label>
+      <label class="check"><input id="ajustar" type="checkbox" checked>Ajustar consumo mínimo de cimento</label>
+    </div>
+    <h3>Varredura de q e sensibilidade</h3>
+    <div class="grade">
+      <label>q mínimo<input id="qmin" type="number" step="0.01" value="0.21"></label>
+      <label>q máximo<input id="qmax" type="number" step="0.01" value="0.33"></label>
+      <label>Passo<input id="passo" type="number" step="0.005" value="0.01"></label>
+      <label>Fator mais fino<input id="ffino" type="number" step="0.05" value="0.7"></label>
+      <label>Fator mais grosso<input id="fgrosso" type="number" step="0.05" value="1.4"></label>
+    </div>
+    <div class="acoes">
+      <button class="prim" id="btnTraco">Calcular traço</button>
+      <button id="btnVarredura">Varredura de q</button>
+      <button id="btnSens">Sensibilidade dos finos sem ensaio</button>
+    </div>
+  </section>
+
+  <section id="resultado" class="oculto"></section>
+</main>
+
+<template id="tplMaterial">
+  <div class="material">
+    <div class="topo">
+      <label class="nome">Nome<input data-k="nome"></label>
+      <label>Massa esp. (kg/m³)<input data-k="massa_especifica" type="number" style="width:110px"></label>
+      <label>Mín. (% vol.)<input data-k="fracao_min_pct" type="number" step="any" style="width:80px"></label>
+      <label>Máx. (% vol.)<input data-k="fracao_max_pct" type="number" step="any" style="width:80px"></label>
+      <label class="check"><input data-k="eh_aglomerante" type="checkbox">Aglomerante</label>
+      <label>Conta como cimento?
+        <select data-k="eh_cimento"><option value="">Automático</option><option value="true">Sim</option><option value="false">Não (adição)</option></select></label>
+      <button class="remover" title="Remover material">Remover</button>
+    </div>
+    <div class="curva">
+      <label>Granulometria
+        <select data-k="forma">
+          <option value="ensaio">Ensaio (µm ; % passante)</option>
+          <option value="dx">D10 / D50 / D90 da ficha</option>
+          <option value="blaine">Finura Blaine</option>
+          <option value="tipica">Curva típica</option>
+        </select></label>
+      <div>
+        <div data-f="ensaio"><textarea data-k="ensaio" placeholder="Uma linha por peneira: tamanho em µm ; % passante&#10;75 ; 0&#10;150 ; 8&#10;300 ; 35"></textarea></div>
+        <div data-f="dx" class="grade oculto">
+          <label>D10 (µm)<input data-k="d10_um" type="number" step="any"></label>
+          <label>D50 (µm)<input data-k="d50_um" type="number" step="any"></label>
+          <label>D90 (µm)<input data-k="d90_um" type="number" step="any"></label>
+          <label>n se só houver D50<input data-k="n_rrsb" type="number" step="0.05" value="1"></label>
+        </div>
+        <div data-f="blaine" class="grade oculto">
+          <label>Blaine (cm²/g)<input data-k="blaine_cm2_g" type="number" step="10"></label>
+          <label>n assumido<input data-k="n_rrsb_b" type="number" step="0.05" value="1"></label>
+        </div>
+        <div data-f="tipica" class="oculto"><select data-k="curva_tipica" class="tipicas"></select></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const CHAVE = "dosagem-materiais-v1";
+let curvasTipicas = {};
+let grafico = null;
+
+const EXEMPLO = [
+  { nome: "Cimento CP II-F", massa_especifica: 3050, eh_aglomerante: true, forma: "blaine", blaine_cm2_g: 4000, fracao_min_pct: 10 },
+  { nome: "Fíler calcário", massa_especifica: 2700, eh_aglomerante: false, forma: "tipica", curva_tipica: "filer_calcario", fracao_max_pct: 8 },
+  { nome: "Areia fina", massa_especifica: 2650, forma: "ensaio", ensaio: "75;0\n150;8\n300;35\n600;75\n1180;95\n2360;100" },
+  { nome: "Areia média", massa_especifica: 2650, forma: "ensaio", ensaio: "150;0\n300;6\n600;25\n1180;55\n2360;85\n4750;100" },
+  { nome: "Brita 0", massa_especifica: 2700, forma: "ensaio", ensaio: "2360;0\n4750;10\n6300;45\n9500;95\n12500;100" },
+  { nome: "Brita 1", massa_especifica: 2700, forma: "ensaio", ensaio: "4750;0\n9500;15\n12500;45\n19000;95\n25000;100" },
+];
+
+// ------------------------------------------------------------ materiais (formulário)
+function adicionarMaterial(dados = {}) {
+  const el = $("tplMaterial").content.firstElementChild.cloneNode(true);
+  const sel = el.querySelector(".tipicas");
+  for (const [k, desc] of Object.entries(curvasTipicas)) {
+    const o = document.createElement("option"); o.value = k; o.textContent = desc; sel.appendChild(o);
+  }
+  for (const inp of el.querySelectorAll("[data-k]")) {
+    const k = inp.dataset.k, v = dados[k];
+    if (v === undefined || v === null) continue;
+    if (inp.type === "checkbox") inp.checked = !!v; else inp.value = String(v);
+  }
+  const forma = el.querySelector('[data-k="forma"]');
+  const mostrar = () => el.querySelectorAll("[data-f]").forEach(d => d.classList.toggle("oculto", d.dataset.f !== forma.value));
+  forma.addEventListener("change", () => { mostrar(); salvarLocal(); });
+  mostrar();
+  el.querySelector(".remover").addEventListener("click", () => { el.remove(); salvarLocal(); });
+  el.addEventListener("input", salvarLocal);
+  $("materiais").appendChild(el);
+}
+
+function lerFormularioMateriais() {
+  return [...document.querySelectorAll("#materiais .material")].map(el => {
+    const d = {};
+    for (const inp of el.querySelectorAll("[data-k]")) d[inp.dataset.k] = inp.type === "checkbox" ? inp.checked : inp.value;
+    return d;
+  });
+}
+
+function salvarLocal() { localStorage.setItem(CHAVE, JSON.stringify(lerFormularioMateriais())); }
+
+function carregarMateriais(lista) {
+  $("materiais").replaceChildren();
+  lista.forEach(adicionarMaterial);
+  salvarLocal();
+}
+
+const num = (v) => (v === "" || v === undefined || v === null) ? undefined : Number(v);
+
+function materialParaApi(d) {
+  const m = { nome: d.nome || "Material", massa_especifica: num(d.massa_especifica), eh_aglomerante: !!d.eh_aglomerante };
+  if (num(d.fracao_min_pct) !== undefined) m.fracao_min_pct = num(d.fracao_min_pct);
+  if (num(d.fracao_max_pct) !== undefined) m.fracao_max_pct = num(d.fracao_max_pct);
+  if (d.eh_cimento === "true") m.eh_cimento = true;
+  if (d.eh_cimento === "false") m.eh_cimento = false;
+  if (d.forma === "ensaio") {
+    const pares = (d.ensaio || "").split(/\n/).map(l => l.trim()).filter(Boolean)
+      .map(l => l.split(/[;\t]|\s+/).filter(Boolean).map(x => Number(x.replace(",", "."))));
+    if (pares.some(p => p.length < 2 || p.some(isNaN))) throw new Error(`${m.nome}: cada linha da granulometria deve ter "tamanho ; % passante".`);
+    m.tamanhos_um = pares.map(p => p[0]); m.passante_pct = pares.map(p => p[1]);
+  } else if (d.forma === "dx") {
+    for (const k of ["d10_um", "d50_um", "d90_um"]) if (num(d[k])) m[k] = num(d[k]);
+    if (num(d.n_rrsb)) m.n_rrsb = num(d.n_rrsb);
+  } else if (d.forma === "blaine") {
+    m.blaine_cm2_g = num(d.blaine_cm2_g);
+    if (num(d.n_rrsb_b)) m.n_rrsb = num(d.n_rrsb_b);
+  } else {
+    m.curva_tipica = d.curva_tipica;
+  }
+  return m;
+}
+
+function montarRequisicao() {
+  const req = {
+    materiais: lerFormularioMateriais().map(materialParaApi),
+    curva: { q: num($("q").value) },
+    dosagem: {
+      relacao_agua_aglomerante: num($("aag").value),
+      teor_ar_pct: num($("ar").value) ?? 0,
+      teor_aditivo_pct: num($("aditivo").value) ?? 0,
+      massa_especifica_aditivo: num($("rhoAditivo").value) ?? 1100,
+    },
+  };
+  if (num($("dmin").value)) req.curva.dmin_um = num($("dmin").value);
+  if (num($("dmax").value)) req.curva.dmax_um = num($("dmax").value);
+  if ($("classe").value) {
+    req.norma = { classe_agressividade: $("classe").value, tipo_concreto: $("tipo").value, ajustar_consumo: $("ajustar").checked };
+    if (num($("fck").value)) req.norma.fck_mpa = num($("fck").value);
+  }
+  return req;
+}
+
+// ------------------------------------------------------------ chamadas
+async function chamar(rota, corpo) {
+  const r = await fetch(rota, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const det = Array.isArray(d.detail) ? d.detail.map(e => `${(e.loc || []).slice(1).join(" › ")}: ${e.msg}`).join("\n") : (d.detail || r.statusText);
+    throw new Error(det);
+  }
+  return d;
+}
+
+async function executar(botao, fn) {
+  const botoes = document.querySelectorAll(".acoes button");
+  botoes.forEach(b => b.disabled = true);
+  try { await fn(); }
+  catch (e) { mostrarErro(e.message); }
+  finally { botoes.forEach(b => b.disabled = false); }
+}
+
+// ------------------------------------------------------------ renderização
+function el(tag, attrs = {}, ...filhos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else e.setAttribute(k, v); }
+  for (const f of filhos) e.append(f instanceof Node ? f : document.createTextNode(String(f)));
+  return e;
+}
+const fmt = (v, c = 1) => (v === null || v === undefined) ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: c, maximumFractionDigits: c });
+
+function tabela(cabecalho, linhas) {
+  return el("table", {}, el("thead", {}, el("tr", {}, ...cabecalho.map(h => el("th", {}, h)))),
+    el("tbody", {}, ...linhas.map(l => el("tr", {}, ...l.map(c => c instanceof Node ? el("td", {}, c) : el("td", {}, c))))));
+}
+
+function painel(titulo) {
+  const s = $("resultado"); s.classList.remove("oculto"); s.replaceChildren(el("h2", {}, titulo));
+  if (grafico) { grafico.destroy(); grafico = null; }
+  s.scrollIntoView({ behavior: "smooth", block: "start" });
+  return s;
+}
+
+function mostrarErro(msg) { painel("Não foi possível calcular").append(el("p", { class: "erro" }, msg)); }
+
+function listaAvisos(avisos) { return avisos && avisos.length ? el("ul", { class: "avisos" }, ...avisos.map(a => el("li", {}, a))) : el("span"); }
+
+function mostrarTraco(d) {
+  const s = painel("Traço por m³");
+  const kpis = el("div", { class: "kpis" },
+    ...[["Cimento (kg/m³)", fmt(d.consumo_cimento_kg_m3)], ["Aglomerante (kg/m³)", fmt(d.consumo_aglomerante_kg_m3)],
+        ["Água (kg/m³)", fmt(d.agua_kg_m3)], ["a/c", fmt(d.relacao_agua_cimento, 3)], ["Aditivo (kg/m³)", fmt(d.aditivo_kg_m3, 2)],
+        ["Massa esp. fresco (kg/m³)", fmt(d.massa_especifica_fresco_kg_m3, 0)], ["R² do ajuste", fmt(d.ajuste.r2, 4)],
+        ["Desvio máx. (p.p.)", fmt(d.ajuste.desvio_maximo_pp, 2)]]
+      .map(([t, v]) => el("div", { class: "kpi" }, el("b", {}, v), el("span", {}, t))));
+  s.append(kpis);
+  s.append(tabela(["Material", "% vol. nos sólidos", "Consumo (kg/m³)", "Traço unitário"],
+    [...d.materiais.map(m => [m.nome, fmt(m.fracao_volume_solidos_pct, 2), fmt(m.consumo_kg_m3), fmt(m.traco_unitario, 3)]),
+     ["Água", "—", fmt(d.agua_kg_m3), fmt(d.agua_kg_m3 / d.consumo_aglomerante_kg_m3, 3)],
+     ["Aditivo", "—", fmt(d.aditivo_kg_m3, 2), fmt(d.aditivo_kg_m3 / d.consumo_aglomerante_kg_m3, 4)]]));
+  if (d.nbr12655) {
+    const n = d.nbr12655;
+    s.append(el("h3", {}, `NBR 12655 — classe ${n.classe_agressividade} (${n.tipo_concreto}): `,
+      el("span", { class: n.atende ? "ok" : "falha" }, n.atende ? "atende" : "não atende")));
+    s.append(tabela(["Requisito", "Limite", "Traço", "Situação"],
+      n.itens.map(i => [i.requisito, String(i.limite), String(i.valor), el("span", { class: i.atende ? "ok" : "falha" }, i.atende ? "OK" : "Não atende")])));
+  }
+  s.append(listaAvisos(d.avisos));
+  s.append(el("h3", {}, "Curva alvo × mistura"));
+  const box = el("div", { class: "graf" }, el("canvas")); s.append(box);
+  grafico = new Chart(box.firstChild, {
+    type: "line",
+    data: { datasets: [
+      { label: `Alvo (q = ${d.parametros.q})`, data: d.curva.map(p => ({ x: p.diametro_um, y: p.alvo_pct })), borderColor: "#5b6372", borderDash: [6, 4], pointRadius: 0, borderWidth: 2 },
+      { label: "Mistura", data: d.curva.map(p => ({ x: p.diametro_um, y: p.mistura_pct })), borderColor: "#2a5bd7", pointRadius: 0, borderWidth: 2 },
+    ] },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      scales: { x: { type: "logarithmic", title: { display: true, text: "Diâmetro (µm)" },
+                     ticks: { autoSkip: false, maxRotation: 0, callback: (v) => {
+                       const l = Math.log10(v); return Math.abs(l - Math.round(l)) < 1e-9 ? Number(v).toLocaleString("pt-BR") : ""; } } },
+                y: { min: 0, max: 100, title: { display: true, text: "% passante acumulada (volume)" } } } },
+  });
+  const acoes = el("div", { class: "acoes" });
+  const csv = el("button", {}, "Exportar para Excel (CSV)");
+  csv.addEventListener("click", () => exportarCsv(d));
+  acoes.append(csv); s.append(acoes);
+}
+
+function mostrarVarredura(d) {
+  const s = painel("Varredura de q");
+  s.append(el("p", {}, ...d.observacoes.flatMap(o => [o, el("br")])));
+  const nomes = Object.keys(d.resultados[0].materiais);
+  s.append(tabela(["q", "R²", "Desvio máx.", "Cimento", "Aglomerante", "Água", "Pasta (L/m³)", "Finos < 125 µm (%)", "NBR", ...nomes],
+    d.resultados.map(r => [fmt(r.q, 3), fmt(r.r2, 4), fmt(r.desvio_maximo_pp, 2), fmt(r.consumo_cimento_kg_m3), fmt(r.consumo_aglomerante_kg_m3),
+      fmt(r.agua_kg_m3), fmt(r.volume_pasta_l_m3), fmt(r.fracao_finos_lt_125um_pct, 2),
+      r.atende_nbr12655 === null ? "—" : el("span", { class: r.atende_nbr12655 ? "ok" : "falha" }, r.atende_nbr12655 ? "OK" : "Não"),
+      ...nomes.map(n => fmt(r.materiais[n]))])));
+  s.append(listaAvisos(d.avisos));
+  const box = el("div", { class: "graf" }, el("canvas")); s.append(box);
+  grafico = new Chart(box.firstChild, {
+    type: "line",
+    data: { labels: d.resultados.map(r => r.q), datasets: [
+      { label: "Consumo de aglomerante (kg/m³)", data: d.resultados.map(r => r.consumo_aglomerante_kg_m3), borderColor: "#2a5bd7", yAxisID: "y" },
+      { label: "R²", data: d.resultados.map(r => r.r2), borderColor: "#c2410c", yAxisID: "y2" },
+    ] },
+    options: { maintainAspectRatio: false, scales: { x: { title: { display: true, text: "q" } },
+      y: { title: { display: true, text: "kg/m³" } }, y2: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R²" } } } },
+  });
+}
+
+function mostrarSensibilidade(d) {
+  const s = painel("Sensibilidade aos finos sem ensaio");
+  s.append(el("div", { class: "conclusao" }, d.conclusao));
+  if (!d.cenarios.length) return;
+  const v = d.variacao_maxima;
+  s.append(el("p", {}, `Maior variação: cimento ${fmt(v.consumo_cimento_pct, 1)} %, aglomerante ${fmt(v.consumo_aglomerante_pct, 1)} %, ` +
+    `fração volumétrica ${fmt(v.fracao_volume_pp, 1)} p.p. Cenário mais crítico: ${v.cenario_mais_critico}.`));
+  const nomes = Object.keys(d.base.materiais);
+  s.append(tabela(["Material alterado", "Cenário", "R²", "Cimento", "Aglomerante", ...nomes],
+    [d.base, ...d.cenarios].map(c => [c.material, c.cenario, fmt(c.r2, 4), fmt(c.consumo_cimento_kg_m3), fmt(c.consumo_aglomerante_kg_m3),
+      ...nomes.map(n => fmt(c.materiais[n]))])));
+  s.append(listaAvisos(d.avisos));
+}
+
+function exportarCsv(d) {
+  const L = [["Material", "% vol. sólidos", "Consumo (kg/m³)", "Traço unitário"]];
+  d.materiais.forEach(m => L.push([m.nome, m.fracao_volume_solidos_pct, m.consumo_kg_m3, m.traco_unitario]));
+  L.push(["Água", "", d.agua_kg_m3, ""], ["Aditivo", "", d.aditivo_kg_m3, ""], []);
+  L.push(["q", d.parametros.q], ["Dmin (µm)", d.parametros.dmin_um], ["Dmax (µm)", d.parametros.dmax_um],
+    ["a/ag", d.parametros.relacao_agua_aglomerante], ["a/c", d.relacao_agua_cimento], ["R²", d.ajuste.r2], []);
+  L.push(["Diâmetro (µm)", "Alvo (%)", "Mistura (%)"]);
+  d.curva.forEach(p => L.push([p.diametro_um, p.alvo_pct, p.mistura_pct]));
+  const txt = L.map(l => l.map(c => {
+    const s = typeof c === "number" ? String(c).replace(".", ",") : String(c ?? "");
+    return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }).join(";")).join("\r\n");
+  baixar(new Blob(["\ufeff" + txt], { type: "text/csv;charset=utf-8" }), "traco.csv");
+}
+
+function baixar(blob, nome) {
+  const a = el("a", { href: URL.createObjectURL(blob), download: nome }); document.body.append(a); a.click(); a.remove();
+}
+
+// ------------------------------------------------------------ eventos
+$("btnAdd").addEventListener("click", () => { adicionarMaterial({ forma: "ensaio", massa_especifica: 2650 }); salvarLocal(); });
+$("btnExemplo").addEventListener("click", () => carregarMateriais(EXEMPLO));
+$("btnSalvar").addEventListener("click", () => baixar(new Blob([JSON.stringify(lerFormularioMateriais(), null, 2)], { type: "application/json" }), "materiais.json"));
+$("arquivo").addEventListener("change", async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  try { carregarMateriais(JSON.parse(await f.text())); } catch { mostrarErro("Arquivo JSON inválido."); }
+  ev.target.value = "";
+});
+$("btnTraco").addEventListener("click", () => executar(this, async () => mostrarTraco(await chamar("traco", montarRequisicao()))));
+$("btnVarredura").addEventListener("click", () => executar(this, async () => {
+  const req = { ...montarRequisicao(), q_min: num($("qmin").value), q_max: num($("qmax").value), passo: num($("passo").value) };
+  mostrarVarredura(await chamar("traco/varredura-q", req));
+}));
+$("btnSens").addEventListener("click", () => executar(this, async () => {
+  const req = { ...montarRequisicao(), fator_fino: num($("ffino").value), fator_grosso: num($("fgrosso").value) };
+  mostrarSensibilidade(await chamar("traco/sensibilidade", req));
+}));
+
+(async () => {
+  try { curvasTipicas = await (await fetch("curvas-tipicas")).json(); } catch { curvasTipicas = {}; }
+  let salvos = null;
+  try { salvos = JSON.parse(localStorage.getItem(CHAVE) || "null"); } catch {}
+  carregarMateriais(salvos && salvos.length ? salvos : EXEMPLO);
+})();
+</script>
+</body>
+</html>
