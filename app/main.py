@@ -7,10 +7,14 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import bombeamento as bomb
 from . import curvas_finos as cf
 from . import empacotamento as emp
 from . import norma as nbr
+from . import reologia
 from .esquemas import (
+    ItemSubstituicao,
+    ItemSubstituicaoOtima,
     ItemVarredura,
     Material,
     ParametrosCurva,
@@ -20,7 +24,9 @@ from .esquemas import (
     CenarioSensibilidade,
     RequisicaoCurva,
     RequisicaoSensibilidade,
+    RequisicaoSubstituicaoOtima,
     RespostaSensibilidade,
+    RespostaSubstituicaoOtima,
     RequisicaoTraco,
     RequisicaoVarreduraQ,
     RespostaTraco,
@@ -30,7 +36,7 @@ from .esquemas import (
 
 app = FastAPI(
     title="API de Dosagem de Concreto — Andreasen & Andersen Modificado",
-    version="1.2.0",
+    version="1.3.0",
     description=(
         "Otimiza as proporções dos materiais para aproximar a granulometria da mistura "
         "à curva de Andreasen modificada (Funk & Dinger) e calcula o consumo por m³."
@@ -107,12 +113,13 @@ def _consumo_nbr(dos, mascara) -> float:
     return float((dos["massas_kg"] * mascara).sum())
 
 
-def _resolver(mats, grade, matriz, dmin, dmax, q, dosagem: ParametrosDosagem, soma_minima=None):
+def _resolver(mats, grade, matriz, dmin, dmax, q, dosagem: ParametrosDosagem, soma_minima=None,
+              igualdades=None):
     """Otimiza para um q e calcula a dosagem."""
     alvo = emp.curva_andreasen_modificada(grade, dmin, dmax, q)
     limites = [(m.fracao_min_pct / 100, m.fracao_max_pct / 100) for m in mats]
     try:
-        fracoes = emp.otimizar_proporcoes(matriz, alvo, limites, soma_minima)
+        fracoes = emp.otimizar_proporcoes(matriz, alvo, limites, soma_minima, igualdades)
         mistura = matriz @ fracoes
         dos = emp.dosagem_por_m3(
             fracoes,
@@ -128,7 +135,8 @@ def _resolver(mats, grade, matriz, dmin, dmax, q, dosagem: ParametrosDosagem, so
     return alvo, fracoes, mistura, emp.metricas_ajuste(mistura, alvo), dos
 
 
-def _resolver_com_norma(mats, grade, matriz, dmin, dmax, q, dosagem, norma: ParametrosNorma | None, mascara):
+def _resolver_com_norma(mats, grade, matriz, dmin, dmax, q, dosagem, norma: ParametrosNorma | None, mascara,
+                        igualdades=None):
     """
     Resolve o traço. Se o consumo de aglomerante ficar abaixo do mínimo da NBR 12655 e
     ajustar_consumo for True, impõe Σ f(aglomerantes) ≥ v e busca, por bisseção, o menor v
@@ -137,7 +145,7 @@ def _resolver_com_norma(mats, grade, matriz, dmin, dmax, q, dosagem, norma: Para
 
     Devolve (resultado, aviso, info) — info traz os dois consumos e qual foi usado.
     """
-    r = _resolver(mats, grade, matriz, dmin, dmax, q, dosagem)
+    r = _resolver(mats, grade, matriz, dmin, dmax, q, dosagem, None, igualdades)
     calc = _consumo_nbr(r[4], mascara)
     info = {"empacotamento_kg_m3": round(calc, 1), "minimo_norma_kg_m3": None, "usado": "empacotamento"}
     if norma is None or not mascara.any():
@@ -149,16 +157,19 @@ def _resolver_com_norma(mats, grade, matriz, dmin, dmax, q, dosagem, norma: Para
     info["usado"] = "norma"
 
     v_lo = float(mascara @ r[1])
-    v_hi = float(sum(m.fracao_max_pct / 100 for m, c in zip(mats, mascara) if c))
-    v_hi = min(v_hi, 1.0)
-    r_hi = _resolver(mats, grade, matriz, dmin, dmax, q, dosagem, (mascara, v_hi))
+    limites = [(m.fracao_min_pct / 100, m.fracao_max_pct / 100) for m in mats]
+    try:
+        v_hi = emp.fracao_maxima(mascara, limites, igualdades)
+    except ValueError as e:
+        raise ErroCalculo(str(e))
+    r_hi = _resolver(mats, grade, matriz, dmin, dmax, q, dosagem, (mascara, v_hi), igualdades)
     if _consumo_nbr(r_hi[4], mascara) < minimo:
         return r_hi, (f"Mesmo com o máximo de aglomerante permitido pelos limites, o consumo não chega a "
                       f"{minimo} kg/m³. Aumente 'fracao_max_pct' dos aglomerantes."), info
     melhor = r_hi
     for _ in range(40):
         v = (v_lo + v_hi) / 2
-        rv = _resolver(mats, grade, matriz, dmin, dmax, q, dosagem, (mascara, v))
+        rv = _resolver(mats, grade, matriz, dmin, dmax, q, dosagem, (mascara, v), igualdades)
         if _consumo_nbr(rv[4], mascara) >= minimo:
             v_hi, melhor = v, rv
         else:
@@ -167,6 +178,70 @@ def _resolver_com_norma(mats, grade, matriz, dmin, dmax, q, dosagem, norma: Para
             break
     return melhor, (f"Consumo de aglomerante ajustado para o mínimo da NBR 12655 ({minimo} kg/m³): "
                     f"fração de aglomerantes nos sólidos ≥ {v_hi * 100:.2f} %. O R² ficou um pouco menor por isso."), info
+
+
+def _fixar_teores(mats, substituicoes: list[ItemSubstituicao], mascara) -> tuple[list[Material], np.ndarray | None]:
+    """
+    Devolve os materiais e uma linha por teor fixo, na forma linha · f = 0:
+        massa:  ρa·fa − s·Σ ρi·fi = 0        volume:  fa − s·Σ fi = 0
+    com a soma sobre os aglomerantes (cimento + adições reativas, sem fíler).
+    Com teor fixo, quem manda é o teor: os limites mínimo/máximo da adição são ignorados.
+    """
+    if not substituicoes:
+        return mats, None
+    nomes = [m.nome for m in mats]
+    pedidos = [s.material for s in substituicoes]
+    if len(set(pedidos)) != len(pedidos):
+        raise ErroCalculo("Cada adição só pode aparecer uma vez em 'substituicoes'.")
+    linhas = []
+    for s in substituicoes:
+        if nomes.count(s.material) != 1:
+            raise ErroCalculo(f"Substituição: deve haver exatamente um material chamado '{s.material}'.")
+        i = nomes.index(s.material)
+        if not mascara[i]:
+            raise ErroCalculo(f"{s.material}: só aglomerantes substituem cimento. Fíler inerte entra como fração livre.")
+        peso = np.array([m.massa_especifica / 1000 for m in mats]) if s.base == "massa" else np.ones(len(mats))
+        linha = -s.teor_pct / 100 * peso * mascara
+        linha[i] += peso[i]
+        linhas.append(linha)
+    if not any(c and n not in pedidos for n, c in zip(nomes, mascara)):
+        raise ErroCalculo("Deixe ao menos um aglomerante (o cimento) sem teor fixo de substituição.")
+    livres = {"fracao_min_pct": 0.0, "fracao_max_pct": 100.0}
+    return [m.model_copy(update=livres) if m.nome in pedidos else m for m in mats], np.array(linhas)
+
+
+def _teores(mats, massas, volumes, mascara) -> list[dict]:
+    """Participação de cada aglomerante no total, em massa e em volume."""
+    mt, vt = float((massas * mascara).sum()), float((volumes * mascara).sum())
+    if mt <= 0:
+        return []
+    return [{"material": m.nome, "massa_pct": round(float(mk / mt * 100), 2), "volume_pct": round(float(v / vt * 100), 2)}
+            for m, mk, v, c in zip(mats, massas, volumes, mascara) if c]
+
+
+def _estado_fresco(mats, dos, mascara, q, bombeamento) -> tuple[dict, dict | None]:
+    """IPS, MPT, finos e, no modo bombeável, a verificação das recomendações."""
+    massas = dos["massas_kg"]
+    volumes = massas / np.array([m.massa_especifica for m in mats])
+    liquido = dos["volume_agua_m3"] + dos["volume_aditivo_m3"]
+    r = reologia.ips_mpt(mats, volumes, liquido)
+    finos = sum(float(mk) * float(reologia.passante_em(m, reologia.D_CORTE_UM)) / 100 for m, mk in zip(mats, massas))
+    fresco = {
+        "ips_um": None if r["ips_um"] is None else round(r["ips_um"], 4),
+        "mpt_um": None if r["mpt_um"] is None else round(r["mpt_um"], 2),
+        "finos_lt_125um_kg_m3": round(finos, 1),
+        "argamassa_fina_l_m3": round((r["volume_finos_m3"] + liquido) * 1000, 1),
+    }
+    verif = None
+    if bombeamento:
+        verif = bomb.verificar(mats, massas, volumes, liquido, q, mascara,
+                               bombeamento.diametro_tubo_mm, bombeamento.tipo_agregado)
+    return fresco, verif
+
+
+def _br(v: float) -> str:
+    """Número com vírgula decimal, sem zeros à direita."""
+    return f"{v:g}".replace(".", ",")
 
 
 def _pontos_curva(grade, alvo, mistura):
@@ -224,8 +299,9 @@ def calcular_traco(req: RequisicaoTraco):
         dmin, dmax, grade, matriz, avisos = _preparar(mats, req.curva)
         mascara, av_cim = _mascara_nbr(mats)
         avisos += av_cim
+        mats, igualdades = _fixar_teores(mats, req.substituicoes, mascara)
         (alvo, fracoes, mistura, ajuste, dos), aviso_norma, info_consumo = _resolver_com_norma(
-            mats, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara)
+            mats, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara, igualdades)
     except ErroCalculo as e:
         raise HTTPException(422, str(e))
     if aviso_norma:
@@ -243,6 +319,10 @@ def calcular_traco(req: RequisicaoTraco):
             for i in verif["itens"]:
                 if not i["atende"]:
                     avisos.append(f"NBR 12655 não atendida — {i['requisito']}: {i['valor']} (limite {i['limite']}).")
+    fresco, verif_bomb = _estado_fresco(mats, dos, mascara, req.curva.q, req.bombeamento)
+    for nome, chave in (("IPS", "ips_um"), ("MPT", "mpt_um")):
+        if fresco[chave] is not None and fresco[chave] <= 0:
+            avisos.append(f"{nome} negativo: a água/pasta não preenche os vazios entre as partículas; a mistura não flui.")
     if ajuste["r2"] < 0.95:
         avisos.append(
             f"Ajuste fraco (R² = {ajuste['r2']:.3f}). Os materiais disponíveis não cobrem bem a curva; "
@@ -276,6 +356,10 @@ def calcular_traco(req: RequisicaoTraco):
         consumo_aglomerante_comparacao=info_consumo,
         relacao_agua_aglomerante_nbr=round(dos["agua_kg"] / m_cim, 3) if m_cim > 0 else 0.0,
         nbr12655=verif,
+        reologia=fresco,
+        teores_adicoes=_teores(mats, dos["massas_kg"],
+                               dos["massas_kg"] / np.array([m.massa_especifica for m in mats]), mascara),
+        bombeamento=verif_bomb,
         avisos=avisos,
     )
 
@@ -295,10 +379,11 @@ def varredura_q(req: RequisicaoVarreduraQ):
     mats, d = req.materiais, req.dosagem
     try:
         dmin, dmax, grade, matriz, avisos = _preparar(mats, req.curva)
+        mascara, av_cim = _mascara_nbr(mats)
+        avisos += av_cim
+        mats, igualdades = _fixar_teores(mats, req.substituicoes, mascara)
     except ErroCalculo as e:
         raise HTTPException(422, str(e))
-    mascara, av_cim = _mascara_nbr(mats)
-    avisos += av_cim
 
     rho = np.array([m.massa_especifica for m in mats])
     aglom = np.array([m.eh_aglomerante for m in mats])
@@ -306,10 +391,11 @@ def varredura_q(req: RequisicaoVarreduraQ):
     d_finos = float(np.clip(125.0, dmin, dmax))
 
     resultados: list[ItemVarredura] = []
+    ressalvas: dict[float, int] = {}  # itens de bombeamento fora do recomendado, por q
     for q in qs:
         try:
             (alvo, fracoes, mistura, ajuste, dos), aviso_norma, info_consumo = _resolver_com_norma(
-                mats, grade, matriz, dmin, dmax, float(q), d, req.norma, mascara)
+                mats, grade, matriz, dmin, dmax, float(q), d, req.norma, mascara, igualdades)
         except ErroCalculo as e:
             avisos.append(f"q = {q}: {e}")
             continue
@@ -322,6 +408,9 @@ def varredura_q(req: RequisicaoVarreduraQ):
                                    m_cim, dos["agua_kg"], req.norma.fck_mpa)["atende"]
         vol_aglom = float((dos["massas_kg"][aglom] / rho[aglom]).sum())
         vol_pasta = vol_aglom + dos["volume_agua_m3"] + dos["volume_ar_m3"] + dos["volume_aditivo_m3"]
+        fresco, verif_bomb = _estado_fresco(mats, dos, mascara, float(q), req.bombeamento)
+        if verif_bomb:
+            ressalvas[float(q)] = sum(i["situacao"] != "ok" for i in verif_bomb["itens"])
         resultados.append(
             ItemVarredura(
                 q=float(q),
@@ -333,6 +422,10 @@ def varredura_q(req: RequisicaoVarreduraQ):
                 consumo_empacotamento_kg_m3=info_consumo["empacotamento_kg_m3"],
                 criterio_consumo=info_consumo["usado"],
                 atende_nbr12655=atende,
+                ips_um=fresco["ips_um"],
+                mpt_um=fresco["mpt_um"],
+                finos_lt_125um_kg_m3=fresco["finos_lt_125um_kg_m3"],
+                situacao_bombeamento=verif_bomb["situacao"] if verif_bomb else None,
                 volume_pasta_l_m3=round(vol_pasta * 1000, 1),
                 fracao_finos_lt_125um_pct=round(float(np.interp(np.log(d_finos), log_grade, mistura)), 2),
                 materiais={m.nome: round(float(mk), 1) for m, mk in zip(mats, dos["massas_kg"])},
@@ -358,11 +451,25 @@ def varredura_q(req: RequisicaoVarreduraQ):
     if any(r.r2 < 0.95 for r in resultados):
         obs.append("Alguns valores de q tiveram R² < 0,95: os materiais não conseguem seguir bem essa curva.")
 
+    q_bomb = None
+    if req.bombeamento:
+        # menos ressalvas primeiro; no empate, o melhor ajuste
+        candidatos = [r for r in resultados if r.situacao_bombeamento != "fora"]
+        if candidatos:
+            q_bomb = min(candidatos, key=lambda r: (ressalvas[r.q], -r.r2)).q
+            n = ressalvas[q_bomb]
+            obs.insert(0, f"Para bombear, use q = {_br(q_bomb)}: " + (
+                "atende a todas as recomendações." if n == 0 else
+                f"é o que tem menos ressalvas ({n}). Calcule o traço com esse q para ver quais são."))
+        else:
+            obs.insert(0, "Nenhum q da faixa atende às recomendações de bombeamento. Calcule o traço para ver o que falta.")
+
     return RespostaVarreduraQ(
         parametros={"q_min": req.q_min, "q_max": req.q_max, "passo": req.passo,
                     "dmin_um": dmin, "dmax_um": dmax, **d.model_dump()},
         resultados=resultados,
         q_melhor_ajuste=melhor.q,
+        q_recomendado_bombeavel=q_bomb,
         observacoes=obs,
         avisos=avisos,
     )
@@ -381,8 +488,9 @@ def sensibilidade(req: RequisicaoSensibilidade):
 
     def calcular(lista, material, cenario):
         dmin, dmax, grade, matriz, _ = _preparar(lista, req.curva)
+        lista, igualdades = _fixar_teores(lista, req.substituicoes, mascara)
         (alvo, fracoes, mistura, ajuste, dos), _, _ = _resolver_com_norma(
-            lista, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara)
+            lista, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara, igualdades)
         return CenarioSensibilidade(
             material=material, cenario=cenario, r2=round(ajuste["r2"], 4),
             consumo_aglomerante_nbr_kg_m3=round(_consumo_nbr(dos, mascara), 1),
@@ -434,4 +542,120 @@ def sensibilidade(req: RequisicaoSensibilidade):
         },
         conclusao=conclusao,
         avisos=avisos,
+    )
+
+
+@app.post("/traco/substituicao-otima", response_model=RespostaSubstituicaoOtima)
+def substituicao_otima(req: RequisicaoSubstituicaoOtima):
+    """
+    Testa vários teores de uma adição no lugar do cimento e aponta o de maior índice:
+
+        índice = p_emp · (menor desvio / desvio) + p_ips · (IPS / maior IPS) + p_mpt · (MPT / maior MPT)
+
+    O índice é um critério deste projeto, não de norma. Ele não considera resistência,
+    atividade pozolânica, calor ou durabilidade.
+    """
+    if req.teor_min_pct >= req.teor_max_pct:
+        raise HTTPException(422, "O teor mínimo deve ser menor que o máximo.")
+    teores = np.round(np.arange(req.teor_min_pct, req.teor_max_pct + 1e-9, req.passo_pct), 3)
+    if len(teores) < 2 or len(teores) > 61:
+        raise HTTPException(422, "Use entre 2 e 61 teores: ajuste a faixa ou o passo.")
+
+    mats, d = req.materiais, req.dosagem
+    outros = [s for s in req.substituicoes if s.material != req.material]
+    itens, falhas = [], []
+    try:
+        dmin, dmax, grade, matriz, avisos = _preparar(mats, req.curva)
+        mascara, av_cim = _mascara_nbr(mats)
+        avisos += av_cim
+        # valida nomes e materiais uma vez, para o erro não se repetir em cada teor
+        _fixar_teores(mats, [*outros, ItemSubstituicao(material=req.material, base=req.base, teor_pct=0)], mascara)
+    except ErroCalculo as e:
+        raise HTTPException(422, str(e))
+
+    rho = np.array([m.massa_especifica for m in mats])
+    for t in teores:
+        subs = [*outros, ItemSubstituicao(material=req.material, base=req.base, teor_pct=float(t))]
+        try:
+            mats_t, igualdades = _fixar_teores(mats, subs, mascara)
+            (_, _, _, ajuste, dos), _, _ = _resolver_com_norma(
+                mats_t, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara, igualdades)
+        except ErroCalculo as e:
+            falhas.append((float(t), str(e)))
+            continue
+        fresco, verif = _estado_fresco(mats, dos, mascara, req.curva.q, req.bombeamento)
+        m_ag = _consumo_nbr(dos, mascara)
+        teor = next(x for x in _teores(mats, dos["massas_kg"], dos["massas_kg"] / rho, mascara)
+                    if x["material"] == req.material)
+        itens.append(ItemSubstituicaoOtima(
+            teor_pct=float(t), teor_massa_pct=teor["massa_pct"], teor_volume_pct=teor["volume_pct"], indice=0,
+            r2=round(ajuste["r2"], 4),
+            desvio_rms_pp=round(float(np.sqrt(ajuste["soma_quadrados_residuos"] / len(grade))), 3),
+            ips_um=fresco["ips_um"], mpt_um=fresco["mpt_um"],
+            consumo_aglomerante_nbr_kg_m3=round(m_ag, 1), agua_kg_m3=round(dos["agua_kg"], 1),
+            finos_lt_125um_kg_m3=fresco["finos_lt_125um_kg_m3"],
+            situacao_bombeamento=verif["situacao"] if verif else None,
+            atende_nbr12655=nbr.verificar(req.norma.tipo_concreto, req.norma.classe_agressividade, m_ag,
+                                          dos["agua_kg"], req.norma.fck_mpa)["atende"] if req.norma else None,
+            materiais={m.nome: round(float(mk), 1) for m, mk in zip(mats, dos["massas_kg"])},
+        ))
+    if not itens:
+        raise HTTPException(422, f"Nenhum teor pôde ser calculado. {falhas[0][1]}")
+    if falhas:
+        avisos.append(f"Teores sem solução ({', '.join(f'{_br(t)} %' for t, _ in falhas)}): {falhas[0][1]}")
+
+    pesos = req.pesos.model_dump()
+    total = sum(pesos.values())
+    pesos = {k: v / total for k, v in pesos.items()}
+    desvio_min = max(min(i.desvio_rms_pp for i in itens), 0.001)
+    ips_max = max(i.ips_um or 0 for i in itens)
+    mpt_max = max(i.mpt_um or 0 for i in itens)
+
+    def razao(v, maximo):
+        return max(v or 0, 0) / maximo if maximo > 0 else 0.0
+
+    for i in itens:
+        i.indice = round(pesos["empacotamento"] * desvio_min / max(i.desvio_rms_pp, 0.001)
+                         + pesos["ips"] * razao(i.ips_um, ips_max) + pesos["mpt"] * razao(i.mpt_um, mpt_max), 4)
+
+    # quando há verificações ligadas, só concorrem os teores que as atendem (se houver algum)
+    aptos = [i for i in itens if i.situacao_bombeamento != "fora" and i.atende_nbr12655 is not False]
+    obs = []
+    if not aptos:
+        obs.append("Nenhum teor atende a todas as verificações ligadas (bombeamento/NBR 12655); "
+                   "o ótimo abaixo compara os teores mesmo assim.")
+    elif len(aptos) < len(itens):
+        obs.append("Teores que não atendem ao bombeamento ou à NBR 12655 ficaram fora da escolha do ótimo.")
+    aptos = aptos or itens
+    otimo = max(aptos, key=lambda i: i.indice)
+    # faixa contígua em torno do ótimo
+    k = k0 = k1 = itens.index(otimo)
+    bom = [i in aptos and i.indice >= otimo.indice - 0.01 for i in itens]
+    while k0 > 0 and bom[k0 - 1]:
+        k0 -= 1
+    while k1 < len(itens) - 1 and bom[k1 + 1]:
+        k1 += 1
+
+    obs.insert(0, f"Teor ótimo de {req.material}: {_br(otimo.teor_pct)} % em {req.base} do total de aglomerantes "
+                  f"({_br(otimo.teor_massa_pct)} % em massa, {_br(otimo.teor_volume_pct)} % em volume).")
+    if itens[k0].teor_pct != itens[k1].teor_pct:
+        obs.append(f"Entre {_br(itens[k0].teor_pct)} % e {_br(itens[k1].teor_pct)} % o resultado é praticamente o mesmo.")
+    if k == len(itens) - 1:
+        obs.append("O ótimo caiu no maior teor testado: a tendência é de melhora até lá, e quem limita é a faixa escolhida.")
+    elif otimo.teor_pct == 0:
+        obs.append("Por estes critérios, a adição não melhora a mistura. Ela ainda pode valer por resistência ou durabilidade.")
+    obs.append("O cálculo só considera empacotamento, IPS e MPT, com a/ag constante. Resistência, atividade pozolânica e "
+               "demanda de aditivo precisam ser conferidas na betonada experimental.")
+
+    por_criterio = {"empacotamento": min(itens, key=lambda i: i.desvio_rms_pp).teor_pct,
+                    "ips": max(itens, key=lambda i: i.ips_um or 0).teor_pct if ips_max > 0 else None,
+                    "mpt": max(itens, key=lambda i: i.mpt_um or 0).teor_pct if mpt_max > 0 else None}
+    if len({t for t in por_criterio.values() if t is not None}) > 1:
+        obs.append("Os critérios apontam teores diferentes (" + ", ".join(
+            f"{n}: {_br(por_criterio[c])} %" for n, c in (("empacotamento", "empacotamento"), ("IPS", "ips"), ("MPT", "mpt"))
+            if por_criterio[c] is not None) + "), então o ótimo depende dos pesos escolhidos.")
+    return RespostaSubstituicaoOtima(
+        material=req.material, base=req.base, pesos={k: round(v, 3) for k, v in pesos.items()},
+        teor_otimo_pct=otimo.teor_pct, faixa_otima_pct=[itens[k0].teor_pct, itens[k1].teor_pct],
+        otimos_por_criterio=por_criterio, resultados=itens, observacoes=obs, avisos=avisos,
     )
