@@ -141,3 +141,55 @@ def test_varredura_com_norma():
 def test_tabela_nbr():
     t = cliente.get("/nbr12655").json()
     assert t["requisitos"]["CA"]["II"]["consumo_min_kg_m3"] == 280
+
+
+# ----------------------------------------------------------------- finos sem ensaio
+from app import curvas_finos as cf
+
+
+def test_correlacao_blaine_exemplo_publicado():
+    # exemplo: x' = 30,03 µm, n = 1,16, ρ = 3,15 -> ≈ 3028 cm²/g
+    assert abs(cf.blaine_de_rrsb(30.03, 1.16, 3.15) - 3028) < 10
+    x, _ = cf.rrsb_por_blaine(3028, 3.15, 1.16)
+    assert abs(x - 30.03) < 0.1
+
+
+def _exemplo_blaine():
+    req = json.loads(json.dumps(EXEMPLO))
+    cim = req["materiais"][0]
+    for k in ("tamanhos_um", "passante_pct"):
+        cim.pop(k)
+    cim["blaine_cm2_g"] = 4500
+    req["materiais"][1] = {"nome": "Sílica ativa", "massa_especifica": 2200, "eh_aglomerante": True,
+                           "curva_tipica": "silica_ativa", "fracao_max_pct": 3}
+    return req
+
+
+def test_traco_com_blaine():
+    r = cliente.post("/traco", json=_exemplo_blaine())
+    assert r.status_code == 200, r.text
+    assert any("Blaine" in a for a in r.json()["avisos"])
+
+
+def test_curvas_tipicas_brasileiras():
+    t = cliente.get("/curvas-tipicas").json()
+    for k in ("cimento_cp_ii_f", "cimento_cp_ii_e", "cimento_cp_ii_z", "cimento_cp_iv"):
+        assert k in t
+
+
+def test_sensibilidade():
+    req = _exemplo_blaine()
+    req["norma"] = {"classe_agressividade": "II"}
+    r = cliente.post("/traco/sensibilidade", json=req)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert len(d["cenarios"]) == 4  # 2 materiais estimados × 2 cenários
+    assert d["conclusao"].startswith("Sensibilidade")
+    for c in d["cenarios"]:
+        assert c["consumo_cimento_kg_m3"] >= 279.5
+
+
+def test_sensibilidade_tudo_ensaio():
+    req = json.loads(json.dumps(EXEMPLO))
+    d = cliente.post("/traco/sensibilidade", json=req).json()
+    assert d["cenarios"] == []

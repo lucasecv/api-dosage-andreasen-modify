@@ -101,7 +101,13 @@ O mesmo campo de material aceita três formas. Use a primeira disponível:
    - Com três valores, a curva vem de uma regressão.
    - Com dois valores, a curva passa exatamente pelos dois pontos.
    - Só com o D50, a API usa `n_rrsb` (padrão 1,0).
-3. **Curva típica:** `"curva_tipica": "cimento_cp_v_ari"`. A lista completa está em `GET /curvas-tipicas`.
+3. **Finura Blaine:** `"blaine_cm2_g": 4500` (se a ficha der m²/kg, multiplique por 10). A API usa
+   uma correlação empírica para cimentos (ZKG, ±5 %):
+   `S = 41048 · x'^-0,394 · n^-0,198 · ρ^-1,078` (S em cm²/g, x' em µm, ρ em g/cm³), com n = `n_rrsb`
+   (padrão 1,0). Vale para cimentos e escória moída, não para sílica ativa ou metacaulim.
+4. **Curva típica:** `"curva_tipica": "cimento_cp_ii_f"`. A lista completa está em `GET /curvas-tipicas`
+   e inclui CP II-F, CP II-E, CP II-Z, CP III, CP IV, CP V-ARI e as adições usuais.
+   As curvas de CP II-F/E/Z e CP IV vêm da correlação acima com valores de Blaine típicos.
    É só uma estimativa para estudo preliminar.
 
 ```json
@@ -110,6 +116,24 @@ O mesmo campo de material aceita três formas. Use a primeira disponível:
 ```
 
 A resposta inclui um aviso para cada material cuja curva não veio de ensaio.
+
+## Sensibilidade aos finos sem ensaio — `POST /traco/sensibilidade`
+
+O corpo é igual ao de `/traco` (aceita `norma`), com `fator_fino` (padrão 0,7) e `fator_grosso`
+(padrão 1,4). Para cada material cuja curva não veio de ensaio, a API recalcula o traço com a
+curva deslocada para mais fina (diâmetros × 0,7) e para mais grossa (× 1,4), mantendo os
+demais materiais. A resposta mostra cada cenário, a maior variação de consumo e de fração
+volumétrica e uma conclusão:
+
+- **baixa** (aglomerante varia < 3 % e frações < 2 p.p.): pode dosar sem o ensaio;
+- **moderada** (< 8 % e < 5 p.p.): use, mas confirme na betonada experimental;
+- **alta**: vale conseguir o ensaio a laser ou os D10/D50/D90 do fornecedor.
+
+```bash
+curl -X POST http://localhost:8000/traco/sensibilidade \
+  -H "Content-Type: application/json" \
+  -d @exemplos/sensibilidade_blaine.json
+```
 
 ## Varredura de q — `POST /traco/varredura-q`
 

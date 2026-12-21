@@ -25,10 +25,15 @@ class Material(BaseModel):
     d50_um: Optional[float] = Field(None, gt=0)
     d90_um: Optional[float] = Field(None, gt=0)
     n_rrsb: float = Field(1.0, gt=0.3, lt=3, description="Uniformidade assumida quando só há um diâmetro")
+    # --- Forma 2b: finura Blaine da ficha técnica (só cimentos e escória moída)
+    blaine_cm2_g: Optional[float] = Field(
+        None, gt=500, lt=20000,
+        description="Finura Blaine em cm²/g (ex.: 4500). Se em m²/kg, multiplique por 10. "
+        "Usada quando não há curva de ensaio nem D10/D50/D90.",
+    )
     # --- Forma 3: curva típica (estimativa grosseira)
     curva_tipica: Optional[str] = Field(
-        None, description="cimento_cp_v_ari, cimento_cp_ii, cimento_cp_iii, silica_ativa, metacaulim, "
-        "cinza_volante, filer_calcario, escoria_alto_forno"
+        None, description="Nome de uma curva de GET /curvas-tipicas (ex.: cimento_cp_ii_f, silica_ativa)"
     )
 
     origem_curva: Optional[str] = Field(None, description="Preenchido pela API")
@@ -45,6 +50,11 @@ class Material(BaseModel):
             x, n = cf.rrsb_por_quantis(self.d10_um, self.d50_um, self.d90_um, self.n_rrsb)
             self.tamanhos_um, self.passante_pct = cf.gerar_curva_rrsb(x, n)
             self.origem_curva = f"RRSB ajustada a D10/D50/D90 (x'={x:.3g} µm, n={n:.2f})"
+        elif self.blaine_cm2_g:
+            x, n = cf.rrsb_por_blaine(self.blaine_cm2_g, self.massa_especifica / 1000, self.n_rrsb)
+            self.tamanhos_um, self.passante_pct = cf.gerar_curva_rrsb(x, n)
+            self.origem_curva = (f"RRSB estimada pela finura Blaine {self.blaine_cm2_g:.0f} cm²/g "
+                                 f"(x'={x:.3g} µm, n={n:.2f} assumido)")
         elif self.curva_tipica:
             if self.curva_tipica not in cf.CURVAS_TIPICAS:
                 raise ValueError(f"{self.nome}: curva_tipica inválida. Opções: {', '.join(cf.CURVAS_TIPICAS)}")
@@ -139,6 +149,29 @@ class RequisicaoVarreduraQ(RequisicaoTraco):
     q_max: float = Field(0.33, gt=0, lt=1)
     passo: float = Field(0.01, gt=0.001, le=0.1)
     incluir_curvas: bool = Field(False, description="Devolve a curva ponto a ponto de cada q")
+
+
+class RequisicaoSensibilidade(RequisicaoTraco):
+    fator_fino: float = Field(0.7, gt=0.2, lt=1, description="Multiplica os diâmetros: curva mais fina")
+    fator_grosso: float = Field(1.4, gt=1, lt=5, description="Multiplica os diâmetros: curva mais grossa")
+
+
+class CenarioSensibilidade(BaseModel):
+    material: str
+    cenario: str
+    r2: float
+    consumo_cimento_kg_m3: float
+    consumo_aglomerante_kg_m3: float
+    materiais: dict[str, float]
+    fracoes_volume_pct: dict[str, float]
+
+
+class RespostaSensibilidade(BaseModel):
+    base: CenarioSensibilidade
+    cenarios: list[CenarioSensibilidade]
+    variacao_maxima: dict = Field(..., description="Maior diferença em relação ao traço base")
+    conclusao: str
+    avisos: list[str] = []
 
 
 class ItemVarredura(BaseModel):

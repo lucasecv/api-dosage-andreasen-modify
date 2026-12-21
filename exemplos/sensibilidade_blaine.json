@@ -1,0 +1,107 @@
+{
+  "materiais": [
+    {
+      "nome": "Cimento CP V-ARI",
+      "massa_especifica": 3100,
+      "eh_aglomerante": true,
+      "fracao_min_pct": 10,
+      "blaine_cm2_g": 4500
+    },
+    {
+      "nome": "Sílica ativa",
+      "massa_especifica": 2200,
+      "eh_aglomerante": true,
+      "curva_tipica": "silica_ativa",
+      "fracao_max_pct": 3
+    },
+    {
+      "nome": "Areia fina",
+      "massa_especifica": 2650,
+      "tamanhos_um": [
+        75,
+        150,
+        300,
+        600,
+        1180,
+        2360
+      ],
+      "passante_pct": [
+        0,
+        8,
+        35,
+        75,
+        95,
+        100
+      ]
+    },
+    {
+      "nome": "Areia média",
+      "massa_especifica": 2650,
+      "tamanhos_um": [
+        150,
+        300,
+        600,
+        1180,
+        2360,
+        4750
+      ],
+      "passante_pct": [
+        0,
+        6,
+        25,
+        55,
+        85,
+        100
+      ]
+    },
+    {
+      "nome": "Brita 0",
+      "massa_especifica": 2700,
+      "tamanhos_um": [
+        2360,
+        4750,
+        6300,
+        9500,
+        12500
+      ],
+      "passante_pct": [
+        0,
+        12,
+        45,
+        92,
+        100
+      ]
+    },
+    {
+      "nome": "Brita 1",
+      "massa_especifica": 2700,
+      "tamanhos_um": [
+        4750,
+        9500,
+        12500,
+        19000,
+        25000
+      ],
+      "passante_pct": [
+        0,
+        8,
+        35,
+        95,
+        100
+      ]
+    }
+  ],
+  "curva": {
+    "q": 0.25
+  },
+  "dosagem": {
+    "relacao_agua_aglomerante": 0.45,
+    "teor_ar_pct": 2.0,
+    "teor_aditivo_pct": 0.8,
+    "massa_especifica_aditivo": 1100
+  },
+  "norma": {
+    "classe_agressividade": "II",
+    "tipo_concreto": "CA"
+  }
+}

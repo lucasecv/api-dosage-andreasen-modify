@@ -13,7 +13,10 @@ from .esquemas import (
     ParametrosDosagem,
     ParametrosNorma,
     PontoCurva,
+    CenarioSensibilidade,
     RequisicaoCurva,
+    RequisicaoSensibilidade,
+    RespostaSensibilidade,
     RequisicaoTraco,
     RequisicaoVarreduraQ,
     RespostaTraco,
@@ -329,5 +332,74 @@ def varredura_q(req: RequisicaoVarreduraQ):
         resultados=resultados,
         q_melhor_ajuste=melhor.q,
         observacoes=obs,
+        avisos=avisos,
+    )
+
+
+@app.post("/traco/sensibilidade", response_model=RespostaSensibilidade)
+def sensibilidade(req: RequisicaoSensibilidade):
+    """
+    Mostra se a falta de ensaio dos finos muda o traço. Para cada material cuja curva
+    não veio de ensaio, refaz o cálculo com a curva mais fina (diâmetros × fator_fino)
+    e mais grossa (× fator_grosso), mantendo os demais materiais como estão.
+    """
+    mats, d = req.materiais, req.dosagem
+    estimados = [i for i, m in enumerate(mats) if m.origem_curva != "ensaio"]
+    mascara, avisos = _mascara_cimento(mats)
+
+    def calcular(lista, material, cenario):
+        dmin, dmax, grade, matriz, _ = _preparar(lista, req.curva)
+        (alvo, fracoes, mistura, ajuste, dos), _ = _resolver_com_norma(
+            lista, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara)
+        return CenarioSensibilidade(
+            material=material, cenario=cenario, r2=round(ajuste["r2"], 4),
+            consumo_cimento_kg_m3=round(_consumo_cimento(dos, mascara), 1),
+            consumo_aglomerante_kg_m3=round(dos["consumo_aglomerante_kg"], 1),
+            materiais={m.nome: round(float(mk), 1) for m, mk in zip(lista, dos["massas_kg"])},
+            fracoes_volume_pct={m.nome: round(float(f) * 100, 2) for m, f in zip(lista, fracoes)},
+        )
+
+    try:
+        base = calcular(mats, "—", "base")
+        cenarios = []
+        for i in estimados:
+            for nome_cen, fator in (("mais fina", req.fator_fino), ("mais grossa", req.fator_grosso)):
+                lista = list(mats)
+                lista[i] = mats[i].model_copy(update={"tamanhos_um": [t * fator for t in mats[i].tamanhos_um]})
+                cenarios.append(calcular(lista, mats[i].nome, f"{nome_cen} (×{fator})"))
+    except ErroCalculo as e:
+        raise HTTPException(422, str(e))
+
+    if not estimados:
+        return RespostaSensibilidade(
+            base=base, cenarios=[], variacao_maxima={},
+            conclusao="Todas as curvas vieram de ensaio: não há o que testar.", avisos=avisos)
+
+    def var_pct(a, b):
+        return abs(a - b) / b * 100 if b else 0.0
+
+    var_cim = max(var_pct(c.consumo_cimento_kg_m3, base.consumo_cimento_kg_m3) for c in cenarios)
+    var_agl = max(var_pct(c.consumo_aglomerante_kg_m3, base.consumo_aglomerante_kg_m3) for c in cenarios)
+    var_frac = max(abs(c.fracoes_volume_pct[k] - v) for c in cenarios for k, v in base.fracoes_volume_pct.items())
+    pior = max(cenarios, key=lambda c: var_pct(c.consumo_aglomerante_kg_m3, base.consumo_aglomerante_kg_m3))
+    if var_agl < 3 and var_frac < 2:
+        conclusao = ("Sensibilidade baixa: a curva estimada dos finos quase não muda o traço. "
+                     "Dá para dosar sem o ensaio de granulometria.")
+    elif var_agl < 8 and var_frac < 5:
+        conclusao = ("Sensibilidade moderada: o traço muda um pouco conforme a finura real dos finos. "
+                     "Use o resultado, mas confirme a trabalhabilidade na betonada experimental.")
+    else:
+        conclusao = (f"Sensibilidade alta: o traço depende da finura real de '{pior.material}'. "
+                     "Vale conseguir o ensaio a laser ou ao menos D10/D50/D90 do fornecedor.")
+    return RespostaSensibilidade(
+        base=base,
+        cenarios=cenarios,
+        variacao_maxima={
+            "consumo_cimento_pct": round(var_cim, 2),
+            "consumo_aglomerante_pct": round(var_agl, 2),
+            "fracao_volume_pp": round(var_frac, 2),
+            "cenario_mais_critico": f"{pior.material} — {pior.cenario}",
+        },
+        conclusao=conclusao,
         avisos=avisos,
     )
