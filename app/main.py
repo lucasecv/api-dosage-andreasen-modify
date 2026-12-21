@@ -48,6 +48,10 @@ class ErroCalculo(Exception):
     pass
 
 
+# Menor Dmin automático (µm) quando a curva do material é estimada, e não de ensaio
+DMIN_CURVA_ESTIMADA_UM = 0.1
+
+
 # --------------------------------------------------------------------------- núcleo
 def _preparar(mats: list[Material], curva: ParametrosCurva):
     """Define Dmin/Dmax, grade e matriz de passantes. Devolve também os avisos."""
@@ -55,7 +59,14 @@ def _preparar(mats: list[Material], curva: ParametrosCurva):
     if not any(m.eh_aglomerante for m in mats):
         raise ErroCalculo("Informe ao menos um material com 'eh_aglomerante': true.")
 
-    dmin = curva.dmin_um or min(min(m.tamanhos_um) for m in mats)
+    # A cauda fina de uma curva estimada é matemática, não medida (a da sílica ativa
+    # típica chega a 0,003 µm). Ela não pode puxar o Dmin automático para baixo.
+    dmin = curva.dmin_um or min(
+        min(m.tamanhos_um) if m.origem_curva == "ensaio" else max(min(m.tamanhos_um), DMIN_CURVA_ESTIMADA_UM)
+        for m in mats)
+    if not curva.dmin_um and min(min(m.tamanhos_um) for m in mats) < dmin:
+        avisos.append(f"Dmin automático de {_br(round(dmin, 3))} µm: a parte mais fina das curvas estimadas não foi usada. "
+                      "Se você tiver o ensaio a laser, informe a curva ou o Dmin.")
     if curva.dmax_um:
         dmax = curva.dmax_um
     else:

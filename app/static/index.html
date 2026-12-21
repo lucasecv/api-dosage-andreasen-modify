@@ -48,6 +48,11 @@
   .rolagem { overflow-x:auto; }
   tr.otimo td { background:#eaf1ff; font-weight:600; }
   .graf { position:relative; height:340px; }
+  .lim { font-size:11px; color:var(--sec); } .lim.fora { color:var(--erro); font-weight:600; } .lim.alerta { color:var(--alerta); font-weight:600; }
+  .grade { align-items:start; }
+  .material .topo { align-items:start; }
+  .material .topo label.check, .grade label.check { padding-top:22px; }
+  .material .topo .remover { margin-top:16px; }
   .oculto { display:none; }
   .dica { color:var(--sec); font-size:12px; margin:4px 0 0; }
 </style>
@@ -61,6 +66,7 @@
 <main>
   <section>
     <h2>Materiais</h2>
+    <p class="dica" style="margin:0 0 12px"><b>* obrigatório.</b> Para calcular bastam 2 materiais (ao menos 1 aglomerante), cada um com massa específica e granulometria, mais o q e a relação água/aglomerante. O resto é opcional.</p>
     <div id="materiais"></div>
     <div class="acoes">
       <button id="btnAdd">+ Material</button>
@@ -77,37 +83,37 @@
   <section>
     <h2>Parâmetros</h2>
     <div class="grade">
-      <label>Módulo q<input id="q" type="number" step="0.01" value="0.25"></label>
-      <label>Dmin (µm) — opcional<input id="dmin" type="number" step="any"></label>
-      <label>Dmax (µm) — opcional<input id="dmax" type="number" step="any"></label>
-      <label>Relação água/aglomerante<input id="aag" type="number" step="0.01" value="0.45"></label>
-      <label>Teor de ar (%)<input id="ar" type="number" step="0.1" value="2"></label>
-      <label>Aditivo (% s/ aglomerante)<input id="aditivo" type="number" step="0.1" value="0"></label>
-      <label>Massa esp. do aditivo (kg/m³)<input id="rhoAditivo" type="number" value="1100"></label>
+      <label>Módulo q *<input id="q" type="number" step="0.01" value="0.25"><small class="lim" data-lim="q"></small></label>
+      <label>Dmin (µm) — opcional<input id="dmin" type="number" step="any"><small class="lim" data-lim="dmin"></small></label>
+      <label>Dmax (µm) — opcional<input id="dmax" type="number" step="any"><small class="lim" data-lim="dmax"></small></label>
+      <label>Relação água/aglomerante *<input id="aag" type="number" step="0.01" value="0.45"><small class="lim" data-lim="aag"></small></label>
+      <label>Teor de ar (%)<input id="ar" type="number" step="0.1" value="2"><small class="lim" data-lim="ar"></small></label>
+      <label>Aditivo (% s/ aglomerante)<input id="aditivo" type="number" step="0.1" value="0"><small class="lim" data-lim="aditivo"></small></label>
+      <label>Massa esp. do aditivo (kg/m³)<input id="rhoAditivo" type="number" value="1100"><small class="lim" data-lim="rhoAditivo"></small></label>
     </div>
     <h3>Aplicação</h3>
     <div class="grade">
       <label>Tipo de aplicação
         <select id="aplicacao"><option value="">Geral</option><option value="bombeavel">Concreto bombeável</option></select></label>
-      <label data-bomb class="oculto">Diâmetro do tubo ou mangote (mm)<input id="tubo" type="number" step="1" value="125"></label>
+      <label data-bomb class="oculto">Diâmetro do tubo ou mangote (mm)<input id="tubo" type="number" step="1" value="125"><small class="lim" data-lim="tubo"></small></label>
       <label data-bomb class="oculto">Agregado graúdo<select id="agregado"><option value="britado">Brita</option><option value="seixo">Seixo rolado</option></select></label>
     </div>
     <p class="dica oculto" data-bomb>Recomendado para bombear: q entre 0,21 e 0,26. O traço é conferido quanto a finos, argamassa fina, Dmax e areia.</p>
     <h3>NBR 12655</h3>
     <div class="grade">
       <label>Classe de agressividade
-        <select id="classe"><option value="">Não verificar</option><option>I</option><option selected>II</option><option>III</option><option>IV</option></select></label>
+        <select id="classe"><option value="">Não verificar</option><option>I</option><option selected>II</option><option>III</option><option>IV</option></select><small class="lim" data-lim="classe"></small></label>
       <label>Tipo de concreto<select id="tipo"><option value="CA">Armado (CA)</option><option value="CP">Protendido (CP)</option></select></label>
-      <label>fck de projeto (MPa) — opcional<input id="fck" type="number" step="1"></label>
+      <label>fck de projeto (MPa) — opcional<input id="fck" type="number" step="1"><small class="lim" data-lim="fck"></small></label>
       <label class="check"><input id="ajustar" type="checkbox" checked>Ajustar consumo mínimo de aglomerante</label>
     </div>
     <h3>Varredura de q e sensibilidade</h3>
     <div class="grade">
-      <label>q mínimo<input id="qmin" type="number" step="0.01" value="0.21"></label>
-      <label>q máximo<input id="qmax" type="number" step="0.01" value="0.33"></label>
-      <label>Passo<input id="passo" type="number" step="0.005" value="0.01"></label>
-      <label>Fator mais fino<input id="ffino" type="number" step="0.05" value="0.7"></label>
-      <label>Fator mais grosso<input id="fgrosso" type="number" step="0.05" value="1.4"></label>
+      <label>q mínimo<input id="qmin" type="number" step="0.01" value="0.21"><small class="lim" data-lim="qmin"></small></label>
+      <label>q máximo<input id="qmax" type="number" step="0.01" value="0.33"><small class="lim" data-lim="qmax"></small></label>
+      <label>Passo<input id="passo" type="number" step="0.005" value="0.01"><small class="lim" data-lim="passo"></small></label>
+      <label>Fator mais fino<input id="ffino" type="number" step="0.05" value="0.7"><small class="lim" data-lim="ffino"></small></label>
+      <label>Fator mais grosso<input id="fgrosso" type="number" step="0.05" value="1.4"><small class="lim" data-lim="fgrosso"></small></label>
     </div>
     <div class="acoes">
       <button class="prim" id="btnTraco">Calcular traço</button>
@@ -118,12 +124,12 @@
     <div class="grade">
       <label>Adição<select id="otMaterial"></select></label>
       <label>Base do teor<select id="otBase"><option value="massa">Em massa</option><option value="volume">Em volume</option></select></label>
-      <label>Teor mínimo (%)<input id="otMin" type="number" step="any" value="0"></label>
-      <label>Teor máximo (%)<input id="otMax" type="number" step="any" value="30"></label>
-      <label>Passo (%)<input id="otPasso" type="number" step="any" value="1"></label>
-      <label>Peso do empacotamento<input id="otPE" type="number" step="0.1" min="0" value="0.6"></label>
-      <label>Peso do MPT<input id="otPM" type="number" step="0.1" min="0" value="0.3"></label>
-      <label>Peso do IPS<input id="otPI" type="number" step="0.1" min="0" value="0.1"></label>
+      <label>Teor mínimo (%)<input id="otMin" type="number" step="any" value="0"><small class="lim" data-lim="otMin"></small></label>
+      <label>Teor máximo (%)<input id="otMax" type="number" step="any" value="30"><small class="lim" data-lim="otMax"></small></label>
+      <label>Passo (%)<input id="otPasso" type="number" step="any" value="1"><small class="lim" data-lim="otPasso"></small></label>
+      <label>Peso do empacotamento<input id="otPE" type="number" step="0.1" min="0" value="0.6"><small class="lim" data-lim="otPE"></small></label>
+      <label>Peso do MPT<input id="otPM" type="number" step="0.1" min="0" value="0.3"><small class="lim" data-lim="otPM"></small></label>
+      <label>Peso do IPS<input id="otPI" type="number" step="0.1" min="0" value="0.1"><small class="lim" data-lim="otPI"></small></label>
     </div>
     <p class="dica">O teor é a parte da adição no total de aglomerantes. O teor máximo é o limite da busca: use o limite técnico da adição (a sílica ativa costuma ficar até cerca de 10 %).</p>
     <div class="acoes"><button id="btnOtimo">Calcular teor ótimo</button></div>
@@ -135,20 +141,20 @@
 <template id="tplMaterial">
   <div class="material">
     <div class="topo">
-      <label class="nome">Nome<input data-k="nome"></label>
-      <label>Massa esp. (kg/m³)<input data-k="massa_especifica" type="number" style="width:110px"></label>
-      <label>Mín. (% vol.)<input data-k="fracao_min_pct" type="number" step="any" style="width:80px"></label>
-      <label>Máx. (% vol.)<input data-k="fracao_max_pct" type="number" step="any" style="width:80px"></label>
+      <label class="nome">Nome *<input data-k="nome"></label>
+      <label>Massa esp. (kg/m³) *<input data-k="massa_especifica" type="number" style="width:125px"><small class="lim" data-lim="massa_especifica"></small></label>
+      <label>Mín. (% vol.)<input data-k="fracao_min_pct" type="number" step="any" style="width:80px"><small class="lim" data-lim="fracao_min_pct"></small></label>
+      <label>Máx. (% vol.)<input data-k="fracao_max_pct" type="number" step="any" style="width:80px"><small class="lim" data-lim="fracao_max_pct"></small></label>
       <label class="check"><input data-k="eh_aglomerante" type="checkbox">Aglomerante</label>
       <label>Conta na NBR 12655?
         <select data-k="conta_na_nbr"><option value="">Automático</option><option value="true">Sim</option><option value="false">Não (fíler inerte)</option></select></label>
       <label data-sub>Substituição do cimento
         <select data-k="sub_base"><option value="">Fração livre</option><option value="massa">Teor fixo em massa</option><option value="volume">Teor fixo em volume</option></select></label>
-      <label data-sub-teor>Teor (% do aglom.)<input data-k="sub_teor" type="number" step="any" min="0" style="width:90px"></label>
+      <label data-sub-teor>Teor (% do aglom.)<input data-k="sub_teor" type="number" step="any" min="0" style="width:90px"><small class="lim" data-lim="sub_teor"></small></label>
       <button class="remover" title="Remover material">Remover</button>
     </div>
     <div class="curva">
-      <label>Granulometria
+      <label>Granulometria *
         <select data-k="forma">
           <option value="ensaio">Ensaio (µm ; % passante)</option>
           <option value="dx">D10 / D50 / D90 da ficha</option>
@@ -156,16 +162,16 @@
           <option value="tipica">Curva típica</option>
         </select></label>
       <div>
-        <div data-f="ensaio"><textarea data-k="ensaio" placeholder="Uma linha por peneira: tamanho em µm ; % passante&#10;75 ; 0&#10;150 ; 8&#10;300 ; 35"></textarea></div>
+        <div data-f="ensaio"><textarea data-k="ensaio" placeholder="Uma linha por peneira: tamanho em µm ; % passante&#10;75 ; 0&#10;150 ; 8&#10;300 ; 35"></textarea><small class="lim">Mínimo 2 linhas. Comece no tamanho com 0 % passante e termine no que tem 100 %.</small></div>
         <div data-f="dx" class="grade oculto">
-          <label>D10 (µm)<input data-k="d10_um" type="number" step="any"></label>
-          <label>D50 (µm)<input data-k="d50_um" type="number" step="any"></label>
-          <label>D90 (µm)<input data-k="d90_um" type="number" step="any"></label>
-          <label>n se só houver D50<input data-k="n_rrsb" type="number" step="0.05" value="1"></label>
+          <label>D10 (µm)<input data-k="d10_um" type="number" step="any"><small class="lim" data-lim="d10_um"></small></label>
+          <label>D50 (µm)<input data-k="d50_um" type="number" step="any"><small class="lim" data-lim="d50_um"></small></label>
+          <label>D90 (µm)<input data-k="d90_um" type="number" step="any"><small class="lim" data-lim="d90_um"></small></label>
+          <label>n se só houver D50<input data-k="n_rrsb" type="number" step="0.05" value="1"><small class="lim" data-lim="n_rrsb"></small></label>
         </div>
         <div data-f="blaine" class="grade oculto">
-          <label>Blaine (cm²/g)<input data-k="blaine_cm2_g" type="number" step="10"></label>
-          <label>n assumido<input data-k="n_rrsb_b" type="number" step="0.05" value="1"></label>
+          <label>Blaine (cm²/g)<input data-k="blaine_cm2_g" type="number" step="10"><small class="lim" data-lim="blaine_cm2_g"></small></label>
+          <label>n assumido<input data-k="n_rrsb_b" type="number" step="0.05" value="1"><small class="lim" data-lim="n_rrsb_b"></small></label>
         </div>
         <div data-f="tipica" class="oculto"><select data-k="curva_tipica" class="tipicas"></select></div>
       </div>
@@ -214,7 +220,7 @@ function adicionarMaterial(dados = {}) {
     // com teor fixo, os limites de fração não são usados
     for (const k of ["fracao_min_pct", "fracao_max_pct"]) el.querySelector(`[data-k="${k}"]`).disabled = fixo;
   };
-  el.addEventListener("change", mostrarSub);
+  el.addEventListener("change", () => { mostrarSub(); salvarLocal(); });
   mostrarSub();
   el.querySelector(".remover").addEventListener("click", () => { el.remove(); salvarLocal(); });
   el.addEventListener("input", salvarLocal);
@@ -230,6 +236,7 @@ function lerFormularioMateriais() {
 }
 
 function salvarLocal() {
+  atualizarLimites();
   localStorage.setItem(CHAVE, JSON.stringify(lerFormularioMateriais()));
   atualizarAdicoes();
 }
@@ -252,6 +259,13 @@ function carregarMateriais(lista) {
 
 const num = (v) => (v === "" || v === undefined || v === null) ? undefined : Number(v);
 
+function lerEnsaio(d) {
+  const pares = (d.ensaio || "").split(/\n/).map(l => l.trim()).filter(Boolean)
+    .map(l => l.split(/[;\t]|\s+/).filter(Boolean).map(x => Number(x.replace(",", "."))));
+  if (pares.some(p => p.length < 2 || p.some(isNaN))) throw new Error(`${d.nome}: cada linha da granulometria deve ter "tamanho ; % passante".`);
+  return pares;
+}
+
 function materialParaApi(d) {
   const m = { nome: d.nome || "Material", massa_especifica: num(d.massa_especifica), eh_aglomerante: !!d.eh_aglomerante };
   if (num(d.fracao_min_pct) !== undefined) m.fracao_min_pct = num(d.fracao_min_pct);
@@ -259,9 +273,7 @@ function materialParaApi(d) {
   if (d.conta_na_nbr === "true") m.conta_na_nbr = true;
   if (d.conta_na_nbr === "false") m.conta_na_nbr = false;
   if (d.forma === "ensaio") {
-    const pares = (d.ensaio || "").split(/\n/).map(l => l.trim()).filter(Boolean)
-      .map(l => l.split(/[;\t]|\s+/).filter(Boolean).map(x => Number(x.replace(",", "."))));
-    if (pares.some(p => p.length < 2 || p.some(isNaN))) throw new Error(`${m.nome}: cada linha da granulometria deve ter "tamanho ; % passante".`);
+    const pares = lerEnsaio(d);
     m.tamanhos_um = pares.map(p => p[0]); m.passante_pct = pares.map(p => p[1]);
   } else if (d.forma === "dx") {
     for (const k of ["d10_um", "d50_um", "d90_um"]) if (num(d[k])) m[k] = num(d[k]);
@@ -276,6 +288,7 @@ function materialParaApi(d) {
 }
 
 function montarRequisicao() {
+  conferirObrigatorios();
   const req = {
     materiais: lerFormularioMateriais().map(materialParaApi),
     curva: { q: num($("q").value) },
@@ -298,6 +311,94 @@ function montarRequisicao() {
     return { material: m.nome || "Material", base: m.sub_base, teor_pct: num(m.sub_teor) };
   });
   return req;
+}
+
+// ------------------------------------------------------------ limites junto dos campos
+let nbr = null;  // tabela da NBR 12655, vinda da API
+const br = (v) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+
+// texto; [min, max] aceitos pelo cálculo (vermelho); rec = [min, max] recomendado (amarelo)
+const LIMITES = {
+  dmin: { texto: "Vazio = automático (mín. 0,1 sem ensaio a laser)", min: 0 },
+  dmax: { texto: "Vazio = maior peneira com 100 % passante", min: 0 },
+  ar: { texto: "0 a 30. Sem incorporador, cerca de 2", min: 0, max: 29.9 },
+  aditivo: { texto: "0 a 10. Use a dosagem da ficha técnica", min: 0, max: 9.99 },
+  rhoAditivo: { texto: "Da ficha técnica. Só importa se houver aditivo", min: 1 },
+  qmin: { texto: "Maior que 0 e menor que o q máximo", min: 0.001, max: 0.999 },
+  qmax: { texto: "Menor que 1. Até 100 valores de q", min: 0.001, max: 0.999 },
+  passo: { texto: "0,002 a 0,1", min: 0.0011, max: 0.1 },
+  ffino: { texto: "Entre 0,2 e 1", min: 0.201, max: 0.999 },
+  fgrosso: { texto: "Entre 1 e 5", min: 1.001, max: 4.999 },
+  otMin: { texto: "Mínimo 0", min: 0, max: 99.9 },
+  otMax: { texto: "Maior que o mínimo e menor que 100", min: 0.001, max: 99.9 },
+  otPasso: { texto: "0,1 a 20. Até 61 teores", min: 0.1, max: 20 },
+  otPE: { texto: "0 ou mais", min: 0 }, otPM: { texto: "0 ou mais", min: 0 }, otPI: { texto: "0 ou mais", min: 0 },
+  massa_especifica: { texto: "Se for g/cm³, × 1000", min: 1, rec: [1000, 8000] },
+  fracao_min_pct: { texto: "Vazio = 0", min: 0, max: 100 },
+  fracao_max_pct: { texto: "Vazio = 100", min: 0, max: 100 },
+  d10_um: { texto: "Opcional", min: 0.0001 }, d50_um: { texto: "Informe ao menos um dos três", min: 0.0001 }, d90_um: { texto: "Opcional", min: 0.0001 },
+  n_rrsb: { texto: "0,31 a 2,99", min: 0.301, max: 2.999 }, n_rrsb_b: { texto: "0,31 a 2,99", min: 0.301, max: 2.999 },
+  blaine_cm2_g: { texto: "501 a 19.999. Se for m²/kg, × 10", min: 501, max: 19999 },
+  sub_teor: { texto: "0 a 99", min: 0, max: 99.99 },
+};
+
+// limites que mudam com a classe da NBR 12655, a aplicação e os materiais
+function limitesDinamicos() {
+  const L = {}, bomb = $("aplicacao").value === "bombeavel", classe = $("classe").value, tipo = $("tipo").value;
+  L.q = bomb ? { texto: "Para bombear: 0,21 a 0,26", min: 0.001, max: 0.999, rec: [0.21, 0.26] }
+             : { texto: "0,21 a 0,25 autoadensável; 0,25 a 0,30 vibrado", min: 0.001, max: 0.999 };
+  const n = nbr && classe ? nbr.requisitos[tipo][classe] : null;
+  L.aag = n ? { texto: `Máx. ${br(n.ac_max)} (NBR 12655, classe ${classe}, ${tipo})`, min: 0.001, max: 1.999, rec: [0, n.ac_max] }
+            : { texto: "Maior que 0 e menor que 2", min: 0.001, max: 1.999 };
+  L.fck = n ? { texto: `Mín. ${n.fck_min_mpa} MPa (classe ${classe}, ${tipo})`, min: 1, rec: [n.fck_min_mpa, Infinity] }
+            : { texto: "Só é conferido com uma classe escolhida", min: 1 };
+  L.classe = { texto: n ? `Aglomerante mín. ${n.consumo_min_kg_m3} kg/m³` : "Sem consumo mínimo" };
+  const dmax = dmaxInformado();
+  L.tubo = dmax ? { texto: `Mín. ${br(4 * dmax)} mm (4 × Dmax de ${br(dmax)} mm)`, min: 20.1, max: 300, rec: [4 * dmax, 300] }
+                : { texto: "Mín. 4 × Dmax do agregado", min: 20.1, max: 300 };
+  return L;
+}
+
+// dimensão máxima (mm) entre os materiais com ensaio: menor peneira com 95 % ou mais passante
+function dmaxInformado() {
+  let maior = 0;
+  for (const m of lerFormularioMateriais()) {
+    if (m.forma !== "ensaio") continue;
+    let pares;
+    try { pares = lerEnsaio(m); } catch { continue; }
+    const p = pares.sort((a, b) => a[0] - b[0]).find(x => x[1] >= 95);
+    if (p) maior = Math.max(maior, p[0] / 1000);
+  }
+  return maior;
+}
+
+function atualizarLimites() {
+  const L = { ...LIMITES, ...limitesDinamicos() };
+  for (const s of document.querySelectorAll("[data-lim]")) {
+    const l = L[s.dataset.lim], campo = s.parentElement.querySelector("input"), v = campo && !campo.disabled ? num(campo.value) : undefined;
+    s.textContent = l.texto;
+    const fora = v !== undefined && (v < (l.min ?? -Infinity) || v > (l.max ?? Infinity));
+    s.className = "lim" + (fora ? " fora" : v !== undefined && l.rec && (v < l.rec[0] || v > l.rec[1]) ? " alerta" : "");
+  }
+}
+
+// aponta o que falta antes de chamar a API
+function conferirObrigatorios() {
+  const falta = [], ms = lerFormularioMateriais();
+  if (ms.length < 2) falta.push("Cadastre ao menos 2 materiais.");
+  if (!ms.some(m => m.eh_aglomerante)) falta.push("Marque ao menos um material como aglomerante (o cimento).");
+  ms.forEach((m, i) => {
+    const nome = m.nome || `Material ${i + 1}`;
+    if (!m.nome.trim()) falta.push(`${nome}: informe o nome.`);
+    if (!num(m.massa_especifica)) falta.push(`${nome}: informe a massa específica.`);
+    if (m.forma === "ensaio" && !m.ensaio.trim()) falta.push(`${nome}: informe a granulometria ou escolha outra forma (D10/D50/D90, Blaine ou curva típica).`);
+    if (m.forma === "dx" && !num(m.d10_um) && !num(m.d50_um) && !num(m.d90_um)) falta.push(`${nome}: informe ao menos o D50.`);
+    if (m.forma === "blaine" && !num(m.blaine_cm2_g)) falta.push(`${nome}: informe a finura Blaine.`);
+  });
+  if (!num($("q").value)) falta.push("Informe o módulo q.");
+  if (!num($("aag").value)) falta.push("Informe a relação água/aglomerante.");
+  if ($("aplicacao").value && !num($("tubo").value)) falta.push("Informe o diâmetro do tubo.");
+  if (falta.length) throw new Error(falta.join("\n"));
 }
 
 // ------------------------------------------------------------ chamadas
@@ -529,7 +630,11 @@ $("otMaterial").addEventListener("change", sugerirTeorMaximo);
 $("aplicacao").addEventListener("change", () =>
   document.querySelectorAll("[data-bomb]").forEach(e => e.classList.toggle("oculto", !$("aplicacao").value)));
 
+document.querySelectorAll("section")[1].addEventListener("input", atualizarLimites);
+document.querySelectorAll("section")[1].addEventListener("change", atualizarLimites);
+
 (async () => {
+  try { nbr = await (await fetch("nbr12655")).json(); } catch {}
   try { curvasTipicas = await (await fetch("curvas-tipicas")).json(); } catch { curvasTipicas = {}; }
   let salvos = null;
   try { salvos = JSON.parse(localStorage.getItem(CHAVE) || "null"); } catch {}

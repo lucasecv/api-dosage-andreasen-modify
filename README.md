@@ -37,6 +37,7 @@ teórica ocorre em q ≈ 0,37.
 
 Abra `http://localhost:8000/` (ou o endereço publicado). Pela página você:
 
+- vê, junto de cada campo, o mínimo, o máximo ou a faixa recomendada (os obrigatórios têm `*`);
 - cadastra os materiais com a granulometria por ensaio, D10/D50/D90, Blaine ou curva típica;
 - salva e abre listas de materiais em JSON (e elas ficam guardadas no navegador);
 - calcula o traço, a varredura de q e a sensibilidade dos finos sem ensaio;
@@ -100,7 +101,8 @@ Campos de cada material:
 | `fracao_min_pct` / `fracao_max_pct` | limites opcionais (% em volume dos sólidos) |
 
 `curva`: `q` (padrão 0,25), `dmin_um` e `dmax_um`, ambos opcionais. Se forem omitidos,
-são calculados a partir das curvas, junto com `n_pontos`.
+são calculados a partir das curvas, junto com `n_pontos`. No cálculo automático do Dmin, as curvas
+estimadas (sem ensaio) contam só a partir de 0,1 µm, porque a cauda mais fina delas não é medida.
 `dosagem`: `relacao_agua_aglomerante`, `teor_ar_pct`, `teor_aditivo_pct`, `massa_especifica_aditivo`.
 
 A resposta traz:
