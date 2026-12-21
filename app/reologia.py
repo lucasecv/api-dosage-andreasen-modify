@@ -10,10 +10,10 @@ Vsg       = volume de grossos / (sólidos + água + aditivo), sem o ar
 Pof, Pofg = porosidade mínima de cada fração, compactada e sem líquido
 
 Fontes
-- Equações: Funk & Dinger (1994); forma acima em Ambiente Construído, artigo sobre resíduo
-  de polimento de porcelanato em argamassas autoadensáveis (scielo.br/j/ac/a/8MKPCrwZyqcTgXFPM9hKXSB).
-- Porosidade: Westman & Hugill modificado por Funk & Dinger, como em Daminelli, Pileggi e John,
-  Rev. IBRACON de Estruturas e Materiais 10(5), 2017: classes de razão ⁴√2,
+- Equações: Funk & Dinger (1994); forma acima em Betioli et al., Ambiente Construído 20(3),
+  385-402, 2020, DOI 10.1590/s1678-86212020000300435.
+- Porosidade: Westman & Hugill modificado por Funk & Dinger, como em Damineli, Pileggi e John,
+  Rev. IBRACON de Estruturas e Materiais 10(5), 2017, DOI 10.1590/S1983-41952017000500004: classes de razão ⁴√2,
   α = 1/(1 − (1/⁴√2)^0,37) e porosidade = 0,40·(1 − 1/Vα).
 - Corte finos/grossos: 125 µm, comum em concreto de cimento Portland (nos refratários usa-se 100 µm).
 
