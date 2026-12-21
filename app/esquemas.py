@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, model_validator
+
+
+class Material(BaseModel):
+    nome: str = Field(..., examples=["Cimento CP V-ARI"])
+    massa_especifica: float = Field(..., gt=0, description="Massa específica real (kg/m³)", examples=[3100])
+    eh_aglomerante: bool = Field(False, description="True para cimento e adições que entram na relação a/ag")
+    eh_cimento: Optional[bool] = Field(
+        None,
+        description="True para o cimento Portland (conta no consumo mínimo e na a/c da NBR 12655). "
+        "Se omitido, vale True para aglomerantes que não sejam adições típicas (sílica, metacaulim, cinza, fíler, escória).",
+    )
+    fracao_min_pct: float = Field(0, ge=0, le=100, description="Fração volumétrica mínima nos sólidos (%)")
+    fracao_max_pct: float = Field(100, ge=0, le=100, description="Fração volumétrica máxima nos sólidos (%)")
+
+    # --- Forma 1: curva medida (peneiramento ou laser)
+    tamanhos_um: Optional[list[float]] = Field(None, min_length=2, description="Aberturas/diâmetros em µm")
+    passante_pct: Optional[list[float]] = Field(None, min_length=2, description="% passante acumulada")
+    # --- Forma 2: diâmetros característicos da ficha técnica (curva RRSB ajustada)
+    d10_um: Optional[float] = Field(None, gt=0)
+    d50_um: Optional[float] = Field(None, gt=0)
+    d90_um: Optional[float] = Field(None, gt=0)
+    n_rrsb: float = Field(1.0, gt=0.3, lt=3, description="Uniformidade assumida quando só há um diâmetro")
+    # --- Forma 3: curva típica (estimativa grosseira)
+    curva_tipica: Optional[str] = Field(
+        None, description="cimento_cp_v_ari, cimento_cp_ii, cimento_cp_iii, silica_ativa, metacaulim, "
+        "cinza_volante, filer_calcario, escoria_alto_forno"
+    )
+
+    origem_curva: Optional[str] = Field(None, description="Preenchido pela API")
+
+    @model_validator(mode="after")
+    def _validar(self):
+        from . import curvas_finos as cf
+
+        if self.tamanhos_um is not None or self.passante_pct is not None:
+            if self.tamanhos_um is None or self.passante_pct is None:
+                raise ValueError(f"{self.nome}: informe 'tamanhos_um' e 'passante_pct' juntos.")
+            self.origem_curva = "ensaio"
+        elif self.d10_um or self.d50_um or self.d90_um:
+            x, n = cf.rrsb_por_quantis(self.d10_um, self.d50_um, self.d90_um, self.n_rrsb)
+            self.tamanhos_um, self.passante_pct = cf.gerar_curva_rrsb(x, n)
+            self.origem_curva = f"RRSB ajustada a D10/D50/D90 (x'={x:.3g} µm, n={n:.2f})"
+        elif self.curva_tipica:
+            if self.curva_tipica not in cf.CURVAS_TIPICAS:
+                raise ValueError(f"{self.nome}: curva_tipica inválida. Opções: {', '.join(cf.CURVAS_TIPICAS)}")
+            c = cf.CURVAS_TIPICAS[self.curva_tipica]
+            self.tamanhos_um, self.passante_pct = cf.gerar_curva_rrsb(c["x_um"], c["n"])
+            self.origem_curva = f"curva típica estimada: {c['descricao']}"
+        else:
+            raise ValueError(
+                f"{self.nome}: informe a granulometria (tamanhos_um + passante_pct), "
+                "os diâmetros D10/D50/D90 ou uma curva_tipica."
+            )
+
+        if len(self.tamanhos_um) != len(self.passante_pct):
+            raise ValueError(f"{self.nome}: 'tamanhos_um' e 'passante_pct' precisam ter o mesmo tamanho.")
+        if any(t <= 0 for t in self.tamanhos_um):
+            raise ValueError(f"{self.nome}: todos os tamanhos devem ser > 0 µm.")
+        if self.fracao_min_pct > self.fracao_max_pct:
+            raise ValueError(f"{self.nome}: fração mínima maior que a máxima.")
+        return self
+
+
+class ParametrosCurva(BaseModel):
+    q: float = Field(0.25, gt=0, lt=1, description="Módulo de distribuição")
+    dmin_um: Optional[float] = Field(None, gt=0, description="Se omitido: menor tamanho informado")
+    dmax_um: Optional[float] = Field(None, gt=0, description="Se omitido: menor tamanho em que todos passam 100 %")
+    n_pontos: int = Field(80, ge=10, le=500)
+
+
+class ParametrosDosagem(BaseModel):
+    relacao_agua_aglomerante: float = Field(..., gt=0, lt=2, examples=[0.45])
+    teor_ar_pct: float = Field(2.0, ge=0, lt=30)
+    teor_aditivo_pct: float = Field(0.0, ge=0, lt=10, description="% sobre a massa de aglomerante")
+    massa_especifica_aditivo: float = Field(1100, gt=0)
+
+
+class ParametrosNorma(BaseModel):
+    classe_agressividade: Literal["I", "II", "III", "IV"] = Field(..., examples=["II"])
+    tipo_concreto: Literal["CA", "CP"] = Field("CA", description="CA = armado, CP = protendido")
+    fck_mpa: Optional[float] = Field(None, gt=0, description="fck de projeto, para conferir a classe mínima")
+    ajustar_consumo: bool = Field(
+        True,
+        description="Se o consumo de cimento ficar abaixo do mínimo, reotimiza o empacotamento "
+        "com a restrição de consumo mínimo",
+    )
+
+
+class RequisicaoTraco(BaseModel):
+    materiais: list[Material] = Field(..., min_length=2)
+    curva: ParametrosCurva = ParametrosCurva()
+    dosagem: ParametrosDosagem
+    norma: Optional[ParametrosNorma] = Field(None, description="Verificação da NBR 12655 (opcional)")
+
+
+class RequisicaoCurva(BaseModel):
+    q: float = Field(..., gt=0, lt=1)
+    dmin_um: float = Field(..., gt=0)
+    dmax_um: float = Field(..., gt=0)
+    n_pontos: int = Field(40, ge=2, le=500)
+
+
+class PontoCurva(BaseModel):
+    diametro_um: float
+    alvo_pct: float
+    mistura_pct: Optional[float] = None
+
+
+class ResultadoMaterial(BaseModel):
+    nome: str
+    fracao_volume_solidos_pct: float
+    consumo_kg_m3: float
+    traco_unitario: float = Field(..., description="Massa por unidade de massa de aglomerante")
+
+
+class RespostaTraco(BaseModel):
+    parametros: dict
+    materiais: list[ResultadoMaterial]
+    agua_kg_m3: float
+    aditivo_kg_m3: float
+    consumo_aglomerante_kg_m3: float
+    massa_especifica_fresco_kg_m3: float
+    volumes_m3: dict
+    ajuste: dict
+    curva: list[PontoCurva]
+    consumo_cimento_kg_m3: float
+    relacao_agua_cimento: float
+    nbr12655: Optional[dict] = None
+    avisos: list[str] = []
+
+
+class RequisicaoVarreduraQ(RequisicaoTraco):
+    q_min: float = Field(0.20, gt=0, lt=1)
+    q_max: float = Field(0.33, gt=0, lt=1)
+    passo: float = Field(0.01, gt=0.001, le=0.1)
+    incluir_curvas: bool = Field(False, description="Devolve a curva ponto a ponto de cada q")
+
+
+class ItemVarredura(BaseModel):
+    q: float
+    r2: float
+    desvio_maximo_pp: float
+    consumo_aglomerante_kg_m3: float
+    agua_kg_m3: float
+    consumo_cimento_kg_m3: float
+    atende_nbr12655: Optional[bool] = None
+    volume_pasta_l_m3: float = Field(..., description="Aglomerantes + água + aditivo + ar, em litros")
+    fracao_finos_lt_125um_pct: float = Field(..., description="% em volume dos sólidos com D < 125 µm")
+    materiais: dict[str, float] = Field(..., description="Consumo de cada material em kg/m³")
+    fracoes_volume_pct: dict[str, float]
+    curva: Optional[list[PontoCurva]] = None
+
+
+class RespostaVarreduraQ(BaseModel):
+    parametros: dict
+    resultados: list[ItemVarredura]
+    q_melhor_ajuste: float = Field(..., description="q em que os materiais disponíveis melhor se encaixam")
+    observacoes: list[str]
+    avisos: list[str] = []
