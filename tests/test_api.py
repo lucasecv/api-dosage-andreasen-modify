@@ -203,3 +203,19 @@ def test_sensibilidade_tudo_ensaio():
 def test_interface_web():
     r = cliente.get("/")
     assert r.status_code == 200 and "Dosagem de concreto" in r.text
+
+
+def test_usa_o_maior_consumo_e_mostra_os_dois():
+    req = _com_norma("IV")
+    req["curva"]["q"] = 0.34
+    d = cliente.post("/traco", json=req).json()
+    c = d["consumo_aglomerante_comparacao"]
+    assert c["usado"] == "norma" and c["minimo_norma_kg_m3"] == 360
+    assert c["empacotamento_kg_m3"] < 360
+    assert abs(d["consumo_aglomerante_nbr_kg_m3"] - 360) < 2
+
+    d2 = cliente.post("/traco", json=_com_norma("I")).json()
+    c2 = d2["consumo_aglomerante_comparacao"]
+    assert c2["usado"] == "empacotamento"
+    assert c2["empacotamento_kg_m3"] > c2["minimo_norma_kg_m3"]
+    assert abs(d2["consumo_aglomerante_nbr_kg_m3"] - c2["empacotamento_kg_m3"]) < 0.2

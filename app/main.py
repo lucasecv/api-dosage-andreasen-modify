@@ -133,13 +133,20 @@ def _resolver_com_norma(mats, grade, matriz, dmin, dmax, q, dosagem, norma: Para
     Resolve o traço. Se o consumo de aglomerante ficar abaixo do mínimo da NBR 12655 e
     ajustar_consumo for True, impõe Σ f(aglomerantes) ≥ v e busca, por bisseção, o menor v
     que atinge o consumo mínimo (o ajuste mais próximo da curva que atende a norma).
+    Ou seja: o traço usa o MAIOR entre o consumo do empacotamento e o mínimo da norma.
+
+    Devolve (resultado, aviso, info) — info traz os dois consumos e qual foi usado.
     """
     r = _resolver(mats, grade, matriz, dmin, dmax, q, dosagem)
-    if norma is None or not norma.ajustar_consumo or not mascara.any():
-        return r, None
+    calc = _consumo_nbr(r[4], mascara)
+    info = {"empacotamento_kg_m3": round(calc, 1), "minimo_norma_kg_m3": None, "usado": "empacotamento"}
+    if norma is None or not mascara.any():
+        return r, None, info
     minimo = nbr.requisitos(norma.tipo_concreto, norma.classe_agressividade)["consumo_min_kg_m3"]
-    if _consumo_nbr(r[4], mascara) >= minimo:
-        return r, None
+    info["minimo_norma_kg_m3"] = float(minimo)
+    if calc >= minimo or not norma.ajustar_consumo:
+        return r, None, info
+    info["usado"] = "norma"
 
     v_lo = float(mascara @ r[1])
     v_hi = float(sum(m.fracao_max_pct / 100 for m, c in zip(mats, mascara) if c))
@@ -147,7 +154,7 @@ def _resolver_com_norma(mats, grade, matriz, dmin, dmax, q, dosagem, norma: Para
     r_hi = _resolver(mats, grade, matriz, dmin, dmax, q, dosagem, (mascara, v_hi))
     if _consumo_nbr(r_hi[4], mascara) < minimo:
         return r_hi, (f"Mesmo com o máximo de aglomerante permitido pelos limites, o consumo não chega a "
-                      f"{minimo} kg/m³. Aumente 'fracao_max_pct' dos aglomerantes.")
+                      f"{minimo} kg/m³. Aumente 'fracao_max_pct' dos aglomerantes."), info
     melhor = r_hi
     for _ in range(40):
         v = (v_lo + v_hi) / 2
@@ -159,7 +166,7 @@ def _resolver_com_norma(mats, grade, matriz, dmin, dmax, q, dosagem, norma: Para
         if v_hi - v_lo < 1e-6:
             break
     return melhor, (f"Consumo de aglomerante ajustado para o mínimo da NBR 12655 ({minimo} kg/m³): "
-                    f"fração de aglomerantes nos sólidos ≥ {v_hi * 100:.2f} %. O R² ficou um pouco menor por isso.")
+                    f"fração de aglomerantes nos sólidos ≥ {v_hi * 100:.2f} %. O R² ficou um pouco menor por isso."), info
 
 
 def _pontos_curva(grade, alvo, mistura):
@@ -217,7 +224,7 @@ def calcular_traco(req: RequisicaoTraco):
         dmin, dmax, grade, matriz, avisos = _preparar(mats, req.curva)
         mascara, av_cim = _mascara_nbr(mats)
         avisos += av_cim
-        (alvo, fracoes, mistura, ajuste, dos), aviso_norma = _resolver_com_norma(
+        (alvo, fracoes, mistura, ajuste, dos), aviso_norma, info_consumo = _resolver_com_norma(
             mats, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara)
     except ErroCalculo as e:
         raise HTTPException(422, str(e))
@@ -266,6 +273,7 @@ def calcular_traco(req: RequisicaoTraco):
         ajuste={k: round(v, 4) for k, v in ajuste.items()},
         curva=_pontos_curva(grade, alvo, mistura),
         consumo_aglomerante_nbr_kg_m3=round(m_cim, 1),
+        consumo_aglomerante_comparacao=info_consumo,
         relacao_agua_aglomerante_nbr=round(dos["agua_kg"] / m_cim, 3) if m_cim > 0 else 0.0,
         nbr12655=verif,
         avisos=avisos,
@@ -300,7 +308,7 @@ def varredura_q(req: RequisicaoVarreduraQ):
     resultados: list[ItemVarredura] = []
     for q in qs:
         try:
-            (alvo, fracoes, mistura, ajuste, dos), aviso_norma = _resolver_com_norma(
+            (alvo, fracoes, mistura, ajuste, dos), aviso_norma, info_consumo = _resolver_com_norma(
                 mats, grade, matriz, dmin, dmax, float(q), d, req.norma, mascara)
         except ErroCalculo as e:
             avisos.append(f"q = {q}: {e}")
@@ -322,6 +330,8 @@ def varredura_q(req: RequisicaoVarreduraQ):
                 consumo_aglomerante_kg_m3=round(dos["consumo_aglomerante_kg"], 1),
                 agua_kg_m3=round(dos["agua_kg"], 1),
                 consumo_aglomerante_nbr_kg_m3=round(m_cim, 1),
+                consumo_empacotamento_kg_m3=info_consumo["empacotamento_kg_m3"],
+                criterio_consumo=info_consumo["usado"],
                 atende_nbr12655=atende,
                 volume_pasta_l_m3=round(vol_pasta * 1000, 1),
                 fracao_finos_lt_125um_pct=round(float(np.interp(np.log(d_finos), log_grade, mistura)), 2),
@@ -371,7 +381,7 @@ def sensibilidade(req: RequisicaoSensibilidade):
 
     def calcular(lista, material, cenario):
         dmin, dmax, grade, matriz, _ = _preparar(lista, req.curva)
-        (alvo, fracoes, mistura, ajuste, dos), _ = _resolver_com_norma(
+        (alvo, fracoes, mistura, ajuste, dos), _, _ = _resolver_com_norma(
             lista, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara)
         return CenarioSensibilidade(
             material=material, cenario=cenario, r2=round(ajuste["r2"], 4),

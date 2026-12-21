@@ -202,6 +202,9 @@ A API confere o traço contra a Tabela 2 da NBR 12655 (consulte em `GET /nbr1265
 - **Ajuste automático:** com `ajustar_consumo: true` (padrão), se o consumo de aglomerante ficar abaixo
   do mínimo, a API reotimiza o empacotamento com a restrição *fração de aglomerantes ≥ v*. Ela procura
   o menor *v* que atinge o mínimo, ou seja, o traço mais próximo da curva que ainda atende a norma.
+- **O traço usa o maior valor** entre o consumo de aglomerante calculado pelo empacotamento e o
+  mínimo da norma. A resposta traz os dois em `consumo_aglomerante_comparacao`
+  (`empacotamento_kg_m3`, `minimo_norma_kg_m3`, `usado`), e a interface mostra os dois lado a lado.
 - A relação a/ag e o fck não são ajustados automaticamente; a API só avisa quando não atendem.
 - A resposta traz `consumo_aglomerante_nbr_kg_m3`, `relacao_agua_aglomerante_nbr` e o bloco `nbr12655` item a item.
 - Os valores ficam em `app/norma.py`. Confira com a edição da norma que você usa.

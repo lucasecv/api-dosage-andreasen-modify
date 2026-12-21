@@ -297,6 +297,14 @@ function mostrarTraco(d) {
         ["Desvio máx. (p.p.)", fmt(d.ajuste.desvio_maximo_pp, 2)]]
       .map(([t, v]) => el("div", { class: "kpi" }, el("b", {}, v), el("span", {}, t))));
   s.append(kpis);
+  const cc = d.consumo_aglomerante_comparacao;
+  const usouNorma = cc.usado === "norma";
+  s.append(el("h3", {}, "Consumo de aglomerante"));
+  s.append(tabela(["Critério", "Consumo (kg/m³)", "Usado no traço"], [
+    ["Calculado pelo empacotamento", fmt(cc.empacotamento_kg_m3), el("span", { class: usouNorma ? "" : "ok" }, usouNorma ? "—" : "✔ maior valor")],
+    ["Mínimo da NBR 12655", cc.minimo_norma_kg_m3 === null ? "não verificado" : fmt(cc.minimo_norma_kg_m3), el("span", { class: usouNorma ? "ok" : "" }, usouNorma ? "✔ maior valor" : "—")],
+  ]));
+  s.append(el("h3", {}, "Materiais"));
   s.append(tabela(["Material", "% vol. nos sólidos", "Consumo (kg/m³)", "Traço unitário"],
     [...d.materiais.map(m => [m.nome, fmt(m.fracao_volume_solidos_pct, 2), fmt(m.consumo_kg_m3), fmt(m.traco_unitario, 3)]),
      ["Água", "—", fmt(d.agua_kg_m3), fmt(d.agua_kg_m3 / d.consumo_aglomerante_kg_m3, 3)],
@@ -333,8 +341,8 @@ function mostrarVarredura(d) {
   const s = painel("Varredura de q");
   s.append(el("p", {}, ...d.observacoes.flatMap(o => [o, el("br")])));
   const nomes = Object.keys(d.resultados[0].materiais);
-  s.append(tabela(["q", "R²", "Desvio máx.", "Aglom. NBR", "Aglomerante", "Água", "Pasta (L/m³)", "Finos < 125 µm (%)", "NBR", ...nomes],
-    d.resultados.map(r => [fmt(r.q, 3), fmt(r.r2, 4), fmt(r.desvio_maximo_pp, 2), fmt(r.consumo_aglomerante_nbr_kg_m3), fmt(r.consumo_aglomerante_kg_m3),
+  s.append(tabela(["q", "R²", "Desvio máx.", "Aglom. empacot.", "Aglom. usado", "Critério", "Aglomerante a/ag", "Água", "Pasta (L/m³)", "Finos < 125 µm (%)", "NBR", ...nomes],
+    d.resultados.map(r => [fmt(r.q, 3), fmt(r.r2, 4), fmt(r.desvio_maximo_pp, 2), fmt(r.consumo_empacotamento_kg_m3), fmt(r.consumo_aglomerante_nbr_kg_m3), r.criterio_consumo === "norma" ? "Norma" : "Empacot.", fmt(r.consumo_aglomerante_kg_m3),
       fmt(r.agua_kg_m3), fmt(r.volume_pasta_l_m3), fmt(r.fracao_finos_lt_125um_pct, 2),
       r.atende_nbr12655 === null ? "—" : el("span", { class: r.atende_nbr12655 ? "ok" : "falha" }, r.atende_nbr12655 ? "OK" : "Não"),
       ...nomes.map(n => fmt(r.materiais[n]))])));
@@ -370,7 +378,10 @@ function exportarCsv(d) {
   d.materiais.forEach(m => L.push([m.nome, m.fracao_volume_solidos_pct, m.consumo_kg_m3, m.traco_unitario]));
   L.push(["Água", "", d.agua_kg_m3, ""], ["Aditivo", "", d.aditivo_kg_m3, ""], []);
   L.push(["q", d.parametros.q], ["Dmin (µm)", d.parametros.dmin_um], ["Dmax (µm)", d.parametros.dmax_um],
-    ["a/ag", d.parametros.relacao_agua_aglomerante], ["a/ag NBR", d.relacao_agua_aglomerante_nbr], ["R²", d.ajuste.r2], []);
+    ["a/ag", d.parametros.relacao_agua_aglomerante], ["a/ag NBR", d.relacao_agua_aglomerante_nbr], ["R²", d.ajuste.r2],
+    ["Aglomerante pelo empacotamento (kg/m³)", d.consumo_aglomerante_comparacao.empacotamento_kg_m3],
+    ["Aglomerante mínimo NBR 12655 (kg/m³)", d.consumo_aglomerante_comparacao.minimo_norma_kg_m3 ?? "não verificado"],
+    ["Critério usado no traço", d.consumo_aglomerante_comparacao.usado === "norma" ? "Mínimo da norma" : "Empacotamento"], []);
   L.push(["Diâmetro (µm)", "Alvo (%)", "Mistura (%)"]);
   d.curva.forEach(p => L.push([p.diametro_um, p.alvo_pct, p.mistura_pct]));
   const txt = L.map(l => l.map(c => {

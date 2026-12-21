@@ -139,7 +139,10 @@ class RespostaTraco(BaseModel):
     volumes_m3: dict
     ajuste: dict
     curva: list[PontoCurva]
-    consumo_aglomerante_nbr_kg_m3: float
+    consumo_aglomerante_nbr_kg_m3: float = Field(..., description="Consumo de aglomerante usado no traço")
+    consumo_aglomerante_comparacao: dict = Field(
+        ..., description="empacotamento_kg_m3 (só pela curva), minimo_norma_kg_m3 e usado "
+        "('empacotamento' ou 'norma'): o traço usa o maior dos dois")
     relacao_agua_aglomerante_nbr: float
     nbr12655: Optional[dict] = None
     avisos: list[str] = []
@@ -182,6 +185,8 @@ class ItemVarredura(BaseModel):
     consumo_aglomerante_kg_m3: float
     agua_kg_m3: float
     consumo_aglomerante_nbr_kg_m3: float
+    consumo_empacotamento_kg_m3: float
+    criterio_consumo: str
     atende_nbr12655: Optional[bool] = None
     volume_pasta_l_m3: float = Field(..., description="Aglomerantes + água + aditivo + ar, em litros")
     fracao_finos_lt_125um_pct: float = Field(..., description="% em volume dos sólidos com D < 125 µm")
