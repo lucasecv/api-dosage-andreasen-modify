@@ -101,14 +101,19 @@ def _com_norma(classe, ajustar=True, a_ag=0.45, fck=None):
     return req
 
 
-def test_silica_nao_conta_como_cimento():
-    d = cliente.post("/traco", json=EXEMPLO).json()
-    cim = next(m for m in d["materiais"] if m["nome"].startswith("Cimento"))
-    assert abs(d["consumo_cimento_kg_m3"] - cim["consumo_kg_m3"]) < 0.2
+def test_silica_conta_e_filer_nao_conta_na_nbr():
+    req = json.loads(json.dumps(EXEMPLO))
+    req["materiais"].append({"nome": "Fíler calcário", "massa_especifica": 2700, "eh_aglomerante": True,
+                             "curva_tipica": "filer_calcario", "fracao_min_pct": 3, "fracao_max_pct": 5})
+    d = cliente.post("/traco", json=req).json()
+    kg = {m["nome"]: m["consumo_kg_m3"] for m in d["materiais"]}
+    cim = next(v for k, v in kg.items() if k.startswith("Cimento"))
+    assert abs(d["consumo_aglomerante_nbr_kg_m3"] - (cim + kg["Sílica ativa"])) < 0.3
+    assert any("fíler inerte" in a for a in d["avisos"])
 
 
 def test_nbr_sem_ajuste_aponta_falha_e_com_ajuste_atende():
-    # q alto -> menos finos -> consumo de cimento abaixo de 360 kg/m³ (classe IV)
+    # q alto -> menos finos -> consumo de aglomerante abaixo de 360 kg/m³ (classe IV)
     req_sem, req_com = _com_norma("IV", ajustar=False), _com_norma("IV", ajustar=True)
     req_sem["curva"]["q"] = req_com["curva"]["q"] = 0.34
     sem = cliente.post("/traco", json=req_sem).json()
@@ -116,7 +121,7 @@ def test_nbr_sem_ajuste_aponta_falha_e_com_ajuste_atende():
     item = lambda d: next(i for i in d["nbr12655"]["itens"] if "Consumo" in i["requisito"])
     assert not item(sem)["atende"]
     assert item(com)["atende"]
-    assert abs(com["consumo_cimento_kg_m3"] - 360) < 2  # ajuste no limite, não acima
+    assert abs(com["consumo_aglomerante_nbr_kg_m3"] - 360) < 2  # ajuste no limite, não acima
     assert com["ajuste"]["r2"] <= sem["ajuste"]["r2"] + 1e-6
     assert abs(sum(com["volumes_m3"].values()) - 1) < 1e-3
 
@@ -124,7 +129,7 @@ def test_nbr_sem_ajuste_aponta_falha_e_com_ajuste_atende():
 def test_nbr_ac_e_fck():
     d = cliente.post("/traco", json=_com_norma("IV", a_ag=0.60, fck=30)).json()
     reprovados = {i["requisito"] for i in d["nbr12655"]["itens"] if not i["atende"]}
-    assert "Relação água/cimento máxima" in reprovados
+    assert "Relação água/aglomerante máxima" in reprovados
     assert "Classe mínima de resistência (fck, MPa)" in reprovados
     assert d["nbr12655"]["atende"] is False
 
@@ -135,7 +140,7 @@ def test_varredura_com_norma():
     r = cliente.post("/traco/varredura-q", json=req)
     assert r.status_code == 200, r.text
     for item in r.json()["resultados"]:
-        assert item["consumo_cimento_kg_m3"] >= 319.5
+        assert item["consumo_aglomerante_nbr_kg_m3"] >= 319.5
 
 
 def test_tabela_nbr():
@@ -186,7 +191,7 @@ def test_sensibilidade():
     assert len(d["cenarios"]) == 4  # 2 materiais estimados × 2 cenários
     assert d["conclusao"].startswith("Sensibilidade")
     for c in d["cenarios"]:
-        assert c["consumo_cimento_kg_m3"] >= 279.5
+        assert c["consumo_aglomerante_nbr_kg_m3"] >= 279.5
 
 
 def test_sensibilidade_tudo_ensaio():

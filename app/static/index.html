@@ -88,7 +88,7 @@
         <select id="classe"><option value="">Não verificar</option><option>I</option><option selected>II</option><option>III</option><option>IV</option></select></label>
       <label>Tipo de concreto<select id="tipo"><option value="CA">Armado (CA)</option><option value="CP">Protendido (CP)</option></select></label>
       <label>fck de projeto (MPa) — opcional<input id="fck" type="number" step="1"></label>
-      <label class="check"><input id="ajustar" type="checkbox" checked>Ajustar consumo mínimo de cimento</label>
+      <label class="check"><input id="ajustar" type="checkbox" checked>Ajustar consumo mínimo de aglomerante</label>
     </div>
     <h3>Varredura de q e sensibilidade</h3>
     <div class="grade">
@@ -116,8 +116,8 @@
       <label>Mín. (% vol.)<input data-k="fracao_min_pct" type="number" step="any" style="width:80px"></label>
       <label>Máx. (% vol.)<input data-k="fracao_max_pct" type="number" step="any" style="width:80px"></label>
       <label class="check"><input data-k="eh_aglomerante" type="checkbox">Aglomerante</label>
-      <label>Conta como cimento?
-        <select data-k="eh_cimento"><option value="">Automático</option><option value="true">Sim</option><option value="false">Não (adição)</option></select></label>
+      <label>Conta na NBR 12655?
+        <select data-k="conta_na_nbr"><option value="">Automático</option><option value="true">Sim</option><option value="false">Não (fíler inerte)</option></select></label>
       <button class="remover" title="Remover material">Remover</button>
     </div>
     <div class="curva">
@@ -205,8 +205,8 @@ function materialParaApi(d) {
   const m = { nome: d.nome || "Material", massa_especifica: num(d.massa_especifica), eh_aglomerante: !!d.eh_aglomerante };
   if (num(d.fracao_min_pct) !== undefined) m.fracao_min_pct = num(d.fracao_min_pct);
   if (num(d.fracao_max_pct) !== undefined) m.fracao_max_pct = num(d.fracao_max_pct);
-  if (d.eh_cimento === "true") m.eh_cimento = true;
-  if (d.eh_cimento === "false") m.eh_cimento = false;
+  if (d.conta_na_nbr === "true") m.conta_na_nbr = true;
+  if (d.conta_na_nbr === "false") m.conta_na_nbr = false;
   if (d.forma === "ensaio") {
     const pares = (d.ensaio || "").split(/\n/).map(l => l.trim()).filter(Boolean)
       .map(l => l.split(/[;\t]|\s+/).filter(Boolean).map(x => Number(x.replace(",", "."))));
@@ -291,8 +291,8 @@ function listaAvisos(avisos) { return avisos && avisos.length ? el("ul", { class
 function mostrarTraco(d) {
   const s = painel("Traço por m³");
   const kpis = el("div", { class: "kpis" },
-    ...[["Cimento (kg/m³)", fmt(d.consumo_cimento_kg_m3)], ["Aglomerante (kg/m³)", fmt(d.consumo_aglomerante_kg_m3)],
-        ["Água (kg/m³)", fmt(d.agua_kg_m3)], ["a/c", fmt(d.relacao_agua_cimento, 3)], ["Aditivo (kg/m³)", fmt(d.aditivo_kg_m3, 2)],
+    ...[["Aglomerante NBR (kg/m³)", fmt(d.consumo_aglomerante_nbr_kg_m3)], ["Aglomerante a/ag (kg/m³)", fmt(d.consumo_aglomerante_kg_m3)],
+        ["Água (kg/m³)", fmt(d.agua_kg_m3)], ["a/ag NBR", fmt(d.relacao_agua_aglomerante_nbr, 3)], ["Aditivo (kg/m³)", fmt(d.aditivo_kg_m3, 2)],
         ["Massa esp. fresco (kg/m³)", fmt(d.massa_especifica_fresco_kg_m3, 0)], ["R² do ajuste", fmt(d.ajuste.r2, 4)],
         ["Desvio máx. (p.p.)", fmt(d.ajuste.desvio_maximo_pp, 2)]]
       .map(([t, v]) => el("div", { class: "kpi" }, el("b", {}, v), el("span", {}, t))));
@@ -333,8 +333,8 @@ function mostrarVarredura(d) {
   const s = painel("Varredura de q");
   s.append(el("p", {}, ...d.observacoes.flatMap(o => [o, el("br")])));
   const nomes = Object.keys(d.resultados[0].materiais);
-  s.append(tabela(["q", "R²", "Desvio máx.", "Cimento", "Aglomerante", "Água", "Pasta (L/m³)", "Finos < 125 µm (%)", "NBR", ...nomes],
-    d.resultados.map(r => [fmt(r.q, 3), fmt(r.r2, 4), fmt(r.desvio_maximo_pp, 2), fmt(r.consumo_cimento_kg_m3), fmt(r.consumo_aglomerante_kg_m3),
+  s.append(tabela(["q", "R²", "Desvio máx.", "Aglom. NBR", "Aglomerante", "Água", "Pasta (L/m³)", "Finos < 125 µm (%)", "NBR", ...nomes],
+    d.resultados.map(r => [fmt(r.q, 3), fmt(r.r2, 4), fmt(r.desvio_maximo_pp, 2), fmt(r.consumo_aglomerante_nbr_kg_m3), fmt(r.consumo_aglomerante_kg_m3),
       fmt(r.agua_kg_m3), fmt(r.volume_pasta_l_m3), fmt(r.fracao_finos_lt_125um_pct, 2),
       r.atende_nbr12655 === null ? "—" : el("span", { class: r.atende_nbr12655 ? "ok" : "falha" }, r.atende_nbr12655 ? "OK" : "Não"),
       ...nomes.map(n => fmt(r.materiais[n]))])));
@@ -356,11 +356,11 @@ function mostrarSensibilidade(d) {
   s.append(el("div", { class: "conclusao" }, d.conclusao));
   if (!d.cenarios.length) return;
   const v = d.variacao_maxima;
-  s.append(el("p", {}, `Maior variação: cimento ${fmt(v.consumo_cimento_pct, 1)} %, aglomerante ${fmt(v.consumo_aglomerante_pct, 1)} %, ` +
+  s.append(el("p", {}, `Maior variação: aglomerante NBR ${fmt(v.consumo_aglomerante_nbr_pct, 1)} %, aglomerante ${fmt(v.consumo_aglomerante_pct, 1)} %, ` +
     `fração volumétrica ${fmt(v.fracao_volume_pp, 1)} p.p. Cenário mais crítico: ${v.cenario_mais_critico}.`));
   const nomes = Object.keys(d.base.materiais);
-  s.append(tabela(["Material alterado", "Cenário", "R²", "Cimento", "Aglomerante", ...nomes],
-    [d.base, ...d.cenarios].map(c => [c.material, c.cenario, fmt(c.r2, 4), fmt(c.consumo_cimento_kg_m3), fmt(c.consumo_aglomerante_kg_m3),
+  s.append(tabela(["Material alterado", "Cenário", "R²", "Aglom. NBR", "Aglomerante", ...nomes],
+    [d.base, ...d.cenarios].map(c => [c.material, c.cenario, fmt(c.r2, 4), fmt(c.consumo_aglomerante_nbr_kg_m3), fmt(c.consumo_aglomerante_kg_m3),
       ...nomes.map(n => fmt(c.materiais[n]))])));
   s.append(listaAvisos(d.avisos));
 }
@@ -370,7 +370,7 @@ function exportarCsv(d) {
   d.materiais.forEach(m => L.push([m.nome, m.fracao_volume_solidos_pct, m.consumo_kg_m3, m.traco_unitario]));
   L.push(["Água", "", d.agua_kg_m3, ""], ["Aditivo", "", d.aditivo_kg_m3, ""], []);
   L.push(["q", d.parametros.q], ["Dmin (µm)", d.parametros.dmin_um], ["Dmax (µm)", d.parametros.dmax_um],
-    ["a/ag", d.parametros.relacao_agua_aglomerante], ["a/c", d.relacao_agua_cimento], ["R²", d.ajuste.r2], []);
+    ["a/ag", d.parametros.relacao_agua_aglomerante], ["a/ag NBR", d.relacao_agua_aglomerante_nbr], ["R²", d.ajuste.r2], []);
   L.push(["Diâmetro (µm)", "Alvo (%)", "Mistura (%)"]);
   d.curva.forEach(p => L.push([p.diametro_um, p.alvo_pct, p.mistura_pct]));
   const txt = L.map(l => l.map(c => {

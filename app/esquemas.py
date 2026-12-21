@@ -9,10 +9,11 @@ class Material(BaseModel):
     nome: str = Field(..., examples=["Cimento CP V-ARI"])
     massa_especifica: float = Field(..., gt=0, description="Massa específica real (kg/m³)", examples=[3100])
     eh_aglomerante: bool = Field(False, description="True para cimento e adições que entram na relação a/ag")
-    eh_cimento: Optional[bool] = Field(
+    conta_na_nbr: Optional[bool] = Field(
         None,
-        description="True para o cimento Portland (conta no consumo mínimo e na a/c da NBR 12655). "
-        "Se omitido, vale True para aglomerantes que não sejam adições típicas (sílica, metacaulim, cinza, fíler, escória).",
+        description="True se o material conta no consumo mínimo e na relação a/ag da NBR 12655. "
+        "Se omitido, vale True para aglomerantes (cimento, sílica ativa, cinza, metacaulim, escória) "
+        "e False para fíleres inertes (calcário, quartzo, pó de pedra).",
     )
     fracao_min_pct: float = Field(0, ge=0, le=100, description="Fração volumétrica mínima nos sólidos (%)")
     fracao_max_pct: float = Field(100, ge=0, le=100, description="Fração volumétrica máxima nos sólidos (%)")
@@ -96,7 +97,7 @@ class ParametrosNorma(BaseModel):
     fck_mpa: Optional[float] = Field(None, gt=0, description="fck de projeto, para conferir a classe mínima")
     ajustar_consumo: bool = Field(
         True,
-        description="Se o consumo de cimento ficar abaixo do mínimo, reotimiza o empacotamento "
+        description="Se o consumo de aglomerante ficar abaixo do mínimo, reotimiza o empacotamento "
         "com a restrição de consumo mínimo",
     )
 
@@ -138,8 +139,8 @@ class RespostaTraco(BaseModel):
     volumes_m3: dict
     ajuste: dict
     curva: list[PontoCurva]
-    consumo_cimento_kg_m3: float
-    relacao_agua_cimento: float
+    consumo_aglomerante_nbr_kg_m3: float
+    relacao_agua_aglomerante_nbr: float
     nbr12655: Optional[dict] = None
     avisos: list[str] = []
 
@@ -160,7 +161,7 @@ class CenarioSensibilidade(BaseModel):
     material: str
     cenario: str
     r2: float
-    consumo_cimento_kg_m3: float
+    consumo_aglomerante_nbr_kg_m3: float
     consumo_aglomerante_kg_m3: float
     materiais: dict[str, float]
     fracoes_volume_pct: dict[str, float]
@@ -180,7 +181,7 @@ class ItemVarredura(BaseModel):
     desvio_maximo_pp: float
     consumo_aglomerante_kg_m3: float
     agua_kg_m3: float
-    consumo_cimento_kg_m3: float
+    consumo_aglomerante_nbr_kg_m3: float
     atende_nbr12655: Optional[bool] = None
     volume_pasta_l_m3: float = Field(..., description="Aglomerantes + água + aditivo + ar, em litros")
     fracao_finos_lt_125um_pct: float = Field(..., description="% em volume dos sólidos com D < 125 µm")

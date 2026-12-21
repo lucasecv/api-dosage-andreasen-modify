@@ -78,26 +78,32 @@ def _preparar(mats: list[Material], curva: ParametrosCurva):
     return dmin, dmax, grade, matriz, avisos
 
 
-ADICOES = ("silica", "sílica", "metacaulim", "cinza", "filer", "fíler", "escoria", "escória", "pozolana")
+# Materiais inertes que não contam como aglomerante na NBR 12655, mesmo que o
+# usuário os marque como aglomerante. Cimento, sílica ativa, cinza volante,
+# metacaulim e escória contam.
+INERTES = ("filer", "fíler", "filler", "calcario", "calcário", "po de pedra", "pó de pedra", "quartzo")
 
 
-def _mascara_cimento(mats: list[Material]) -> tuple[np.ndarray, list[str]]:
-    """Quais materiais contam como cimento Portland na NBR 12655."""
+def _mascara_nbr(mats: list[Material]) -> tuple[np.ndarray, list[str]]:
+    """
+    Quais materiais entram no consumo mínimo e na relação a/ag da NBR 12655:
+    os aglomerantes (cimento e adições reativas), sem os fíleres inertes.
+    """
     avisos, mascara = [], []
     for m in mats:
-        if m.eh_cimento is not None:
-            mascara.append(bool(m.eh_cimento))
+        if m.conta_na_nbr is not None:
+            mascara.append(bool(m.conta_na_nbr))
             continue
         texto = f"{m.nome} {m.curva_tipica or ''}".lower()
-        eh = m.eh_aglomerante and not any(a in texto for a in ADICOES)
+        eh = m.eh_aglomerante and not any(a in texto for a in INERTES)
         mascara.append(eh)
         if m.eh_aglomerante and not eh:
-            avisos.append(f"{m.nome}: tratado como adição (não conta no consumo de cimento). "
-                          "Use 'eh_cimento' para mudar.")
+            avisos.append(f"{m.nome}: tratado como fíler inerte (não conta como aglomerante na NBR 12655). "
+                          "Use 'conta_na_nbr' para mudar.")
     return np.array(mascara, dtype=float), avisos
 
 
-def _consumo_cimento(dos, mascara) -> float:
+def _consumo_nbr(dos, mascara) -> float:
     return float((dos["massas_kg"] * mascara).sum())
 
 
@@ -124,36 +130,36 @@ def _resolver(mats, grade, matriz, dmin, dmax, q, dosagem: ParametrosDosagem, so
 
 def _resolver_com_norma(mats, grade, matriz, dmin, dmax, q, dosagem, norma: ParametrosNorma | None, mascara):
     """
-    Resolve o traço. Se o consumo de cimento ficar abaixo do mínimo da NBR 12655 e
-    ajustar_consumo for True, impõe Σ f(cimento) ≥ v e busca, por bisseção, o menor v
+    Resolve o traço. Se o consumo de aglomerante ficar abaixo do mínimo da NBR 12655 e
+    ajustar_consumo for True, impõe Σ f(aglomerantes) ≥ v e busca, por bisseção, o menor v
     que atinge o consumo mínimo (o ajuste mais próximo da curva que atende a norma).
     """
     r = _resolver(mats, grade, matriz, dmin, dmax, q, dosagem)
     if norma is None or not norma.ajustar_consumo or not mascara.any():
         return r, None
     minimo = nbr.requisitos(norma.tipo_concreto, norma.classe_agressividade)["consumo_min_kg_m3"]
-    if _consumo_cimento(r[4], mascara) >= minimo:
+    if _consumo_nbr(r[4], mascara) >= minimo:
         return r, None
 
     v_lo = float(mascara @ r[1])
     v_hi = float(sum(m.fracao_max_pct / 100 for m, c in zip(mats, mascara) if c))
     v_hi = min(v_hi, 1.0)
     r_hi = _resolver(mats, grade, matriz, dmin, dmax, q, dosagem, (mascara, v_hi))
-    if _consumo_cimento(r_hi[4], mascara) < minimo:
-        return r_hi, (f"Mesmo com o máximo de cimento permitido pelos limites, o consumo não chega a "
-                      f"{minimo} kg/m³. Aumente 'fracao_max_pct' do cimento ou reduza a relação a/c.")
+    if _consumo_nbr(r_hi[4], mascara) < minimo:
+        return r_hi, (f"Mesmo com o máximo de aglomerante permitido pelos limites, o consumo não chega a "
+                      f"{minimo} kg/m³. Aumente 'fracao_max_pct' dos aglomerantes.")
     melhor = r_hi
     for _ in range(40):
         v = (v_lo + v_hi) / 2
         rv = _resolver(mats, grade, matriz, dmin, dmax, q, dosagem, (mascara, v))
-        if _consumo_cimento(rv[4], mascara) >= minimo:
+        if _consumo_nbr(rv[4], mascara) >= minimo:
             v_hi, melhor = v, rv
         else:
             v_lo = v
         if v_hi - v_lo < 1e-6:
             break
-    return melhor, (f"Consumo de cimento ajustado para o mínimo da NBR 12655 ({minimo} kg/m³): "
-                    f"fração de cimento nos sólidos ≥ {v_hi * 100:.2f} %. O R² ficou um pouco menor por isso.")
+    return melhor, (f"Consumo de aglomerante ajustado para o mínimo da NBR 12655 ({minimo} kg/m³): "
+                    f"fração de aglomerantes nos sólidos ≥ {v_hi * 100:.2f} %. O R² ficou um pouco menor por isso.")
 
 
 def _pontos_curva(grade, alvo, mistura):
@@ -209,7 +215,7 @@ def calcular_traco(req: RequisicaoTraco):
     mats, d = req.materiais, req.dosagem
     try:
         dmin, dmax, grade, matriz, avisos = _preparar(mats, req.curva)
-        mascara, av_cim = _mascara_cimento(mats)
+        mascara, av_cim = _mascara_nbr(mats)
         avisos += av_cim
         (alvo, fracoes, mistura, ajuste, dos), aviso_norma = _resolver_com_norma(
             mats, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara)
@@ -219,11 +225,11 @@ def calcular_traco(req: RequisicaoTraco):
         avisos.append(aviso_norma)
 
     m_ag = dos["consumo_aglomerante_kg"]
-    m_cim = _consumo_cimento(dos, mascara)
+    m_cim = _consumo_nbr(dos, mascara)
     verif = None
     if req.norma:
         if not mascara.any():
-            avisos.append("Nenhum material foi identificado como cimento: a NBR 12655 não pôde ser verificada.")
+            avisos.append("Nenhum material foi identificado como aglomerante: a NBR 12655 não pôde ser verificada.")
         else:
             verif = nbr.verificar(req.norma.tipo_concreto, req.norma.classe_agressividade,
                                   m_cim, dos["agua_kg"], req.norma.fck_mpa)
@@ -259,8 +265,8 @@ def calcular_traco(req: RequisicaoTraco):
         },
         ajuste={k: round(v, 4) for k, v in ajuste.items()},
         curva=_pontos_curva(grade, alvo, mistura),
-        consumo_cimento_kg_m3=round(m_cim, 1),
-        relacao_agua_cimento=round(dos["agua_kg"] / m_cim, 3) if m_cim > 0 else 0.0,
+        consumo_aglomerante_nbr_kg_m3=round(m_cim, 1),
+        relacao_agua_aglomerante_nbr=round(dos["agua_kg"] / m_cim, 3) if m_cim > 0 else 0.0,
         nbr12655=verif,
         avisos=avisos,
     )
@@ -283,7 +289,7 @@ def varredura_q(req: RequisicaoVarreduraQ):
         dmin, dmax, grade, matriz, avisos = _preparar(mats, req.curva)
     except ErroCalculo as e:
         raise HTTPException(422, str(e))
-    mascara, av_cim = _mascara_cimento(mats)
+    mascara, av_cim = _mascara_nbr(mats)
     avisos += av_cim
 
     rho = np.array([m.massa_especifica for m in mats])
@@ -301,7 +307,7 @@ def varredura_q(req: RequisicaoVarreduraQ):
             continue
         if aviso_norma:
             avisos.append(f"q = {q}: {aviso_norma}")
-        m_cim = _consumo_cimento(dos, mascara)
+        m_cim = _consumo_nbr(dos, mascara)
         atende = None
         if req.norma and mascara.any():
             atende = nbr.verificar(req.norma.tipo_concreto, req.norma.classe_agressividade,
@@ -315,7 +321,7 @@ def varredura_q(req: RequisicaoVarreduraQ):
                 desvio_maximo_pp=round(ajuste["desvio_maximo_pp"], 2),
                 consumo_aglomerante_kg_m3=round(dos["consumo_aglomerante_kg"], 1),
                 agua_kg_m3=round(dos["agua_kg"], 1),
-                consumo_cimento_kg_m3=round(m_cim, 1),
+                consumo_aglomerante_nbr_kg_m3=round(m_cim, 1),
                 atende_nbr12655=atende,
                 volume_pasta_l_m3=round(vol_pasta * 1000, 1),
                 fracao_finos_lt_125um_pct=round(float(np.interp(np.log(d_finos), log_grade, mistura)), 2),
@@ -361,7 +367,7 @@ def sensibilidade(req: RequisicaoSensibilidade):
     """
     mats, d = req.materiais, req.dosagem
     estimados = [i for i, m in enumerate(mats) if m.origem_curva != "ensaio"]
-    mascara, avisos = _mascara_cimento(mats)
+    mascara, avisos = _mascara_nbr(mats)
 
     def calcular(lista, material, cenario):
         dmin, dmax, grade, matriz, _ = _preparar(lista, req.curva)
@@ -369,7 +375,7 @@ def sensibilidade(req: RequisicaoSensibilidade):
             lista, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara)
         return CenarioSensibilidade(
             material=material, cenario=cenario, r2=round(ajuste["r2"], 4),
-            consumo_cimento_kg_m3=round(_consumo_cimento(dos, mascara), 1),
+            consumo_aglomerante_nbr_kg_m3=round(_consumo_nbr(dos, mascara), 1),
             consumo_aglomerante_kg_m3=round(dos["consumo_aglomerante_kg"], 1),
             materiais={m.nome: round(float(mk), 1) for m, mk in zip(lista, dos["massas_kg"])},
             fracoes_volume_pct={m.nome: round(float(f) * 100, 2) for m, f in zip(lista, fracoes)},
@@ -394,7 +400,7 @@ def sensibilidade(req: RequisicaoSensibilidade):
     def var_pct(a, b):
         return abs(a - b) / b * 100 if b else 0.0
 
-    var_cim = max(var_pct(c.consumo_cimento_kg_m3, base.consumo_cimento_kg_m3) for c in cenarios)
+    var_cim = max(var_pct(c.consumo_aglomerante_nbr_kg_m3, base.consumo_aglomerante_nbr_kg_m3) for c in cenarios)
     var_agl = max(var_pct(c.consumo_aglomerante_kg_m3, base.consumo_aglomerante_kg_m3) for c in cenarios)
     var_frac = max(abs(c.fracoes_volume_pct[k] - v) for c in cenarios for k, v in base.fracoes_volume_pct.items())
     pior = max(cenarios, key=lambda c: var_pct(c.consumo_aglomerante_kg_m3, base.consumo_aglomerante_kg_m3))
@@ -411,7 +417,7 @@ def sensibilidade(req: RequisicaoSensibilidade):
         base=base,
         cenarios=cenarios,
         variacao_maxima={
-            "consumo_cimento_pct": round(var_cim, 2),
+            "consumo_aglomerante_nbr_pct": round(var_cim, 2),
             "consumo_aglomerante_pct": round(var_agl, 2),
             "fracao_volume_pp": round(var_frac, 2),
             "cenario_mais_critico": f"{pior.material} — {pior.cenario}",

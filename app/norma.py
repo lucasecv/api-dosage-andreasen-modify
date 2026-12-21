@@ -5,6 +5,10 @@ classe de agressividade ambiental e a qualidade do concreto).
 CA = componentes e elementos estruturais de concreto armado
 CP = componentes e elementos estruturais de concreto protendido
 
+Critério adotado neste projeto: o "consumo de cimento" e a "relação água/cimento"
+da tabela são aplicados à soma dos aglomerantes (cimento + adições reativas como
+sílica ativa, cinza volante, metacaulim e escória). Fíleres inertes não entram.
+
 Os valores estão nesta tabela para facilitar a conferência com a edição da norma
 que você usa. Se a sua edição trouxer valores diferentes, altere só aqui.
 """
@@ -37,20 +41,20 @@ def requisitos(tipo_concreto: str, classe: str) -> dict:
     return REQUISITOS[tipo_concreto][classe]
 
 
-def verificar(tipo_concreto: str, classe: str, consumo_cimento: float, agua: float,
+def verificar(tipo_concreto: str, classe: str, consumo_aglomerante: float, agua: float,
               fck_mpa: float | None) -> dict:
     """Confere o traço contra a Tabela 2. Devolve requisitos, valores e itens não atendidos."""
     req = requisitos(tipo_concreto, classe)
-    ac = agua / consumo_cimento if consumo_cimento > 0 else float("inf")
+    ac = agua / consumo_aglomerante if consumo_aglomerante > 0 else float("inf")
     itens = [
         {
-            "requisito": "Consumo mínimo de cimento (kg/m³)",
+            "requisito": "Consumo mínimo de aglomerante (kg/m³)",
             "limite": req["consumo_min_kg_m3"],
-            "valor": round(consumo_cimento, 1),
-            "atende": consumo_cimento >= req["consumo_min_kg_m3"] - 0.05,
+            "valor": round(consumo_aglomerante, 1),
+            "atende": consumo_aglomerante >= req["consumo_min_kg_m3"] - 0.05,
         },
         {
-            "requisito": "Relação água/cimento máxima",
+            "requisito": "Relação água/aglomerante máxima",
             "limite": req["ac_max"],
             "valor": round(ac, 3),
             "atende": ac <= req["ac_max"] + 1e-4,

@@ -188,21 +188,22 @@ Inclua no corpo de `/traco` ou de `/traco/varredura-q`:
 
 A API confere o traço contra a Tabela 2 da NBR 12655 (consulte em `GET /nbr12655`):
 
-| Classe | a/c máx. CA / CP | fck mín. CA / CP (MPa) | Consumo mín. de cimento (kg/m³) |
+| Classe | a/ag máx. CA / CP | fck mín. CA / CP (MPa) | Consumo mín. de aglomerante (kg/m³) |
 |---|---|---|---|
 | I | 0,65 / 0,60 | 20 / 25 | 260 |
 | II | 0,60 / 0,55 | 25 / 30 | 280 |
 | III | 0,55 / 0,50 | 30 / 35 | 320 |
 | IV | 0,45 / 0,45 | 40 / 40 | 360 |
 
-- **Cimento × adições:** o consumo e a relação a/c usam só o cimento Portland. Por padrão, um
-  aglomerante com nome de adição (sílica, metacaulim, cinza, fíler, escória, pozolana) não conta
-  como cimento. Use `"eh_cimento": true/false` no material para definir isso explicitamente.
-- **Ajuste automático:** com `ajustar_consumo: true` (padrão), se o consumo de cimento ficar abaixo
-  do mínimo, a API reotimiza o empacotamento com a restrição *fração de cimento ≥ v*. Ela procura
+- **Aglomerantes × fíler:** o consumo mínimo e a relação a/c máxima da tabela são aplicados à
+  **soma dos aglomerantes** (cimento + sílica ativa, cinza volante, metacaulim, escória). Fíleres
+  inertes (calcário, quartzo, pó de pedra) não entram, mesmo que marcados como aglomerante.
+  Use `"conta_na_nbr": true/false` no material para definir isso explicitamente.
+- **Ajuste automático:** com `ajustar_consumo: true` (padrão), se o consumo de aglomerante ficar abaixo
+  do mínimo, a API reotimiza o empacotamento com a restrição *fração de aglomerantes ≥ v*. Ela procura
   o menor *v* que atinge o mínimo, ou seja, o traço mais próximo da curva que ainda atende a norma.
-- A relação a/c e o fck não são ajustados automaticamente; a API só avisa quando não atendem.
-- A resposta traz `consumo_cimento_kg_m3`, `relacao_agua_cimento` e o bloco `nbr12655` item a item.
+- A relação a/ag e o fck não são ajustados automaticamente; a API só avisa quando não atendem.
+- A resposta traz `consumo_aglomerante_nbr_kg_m3`, `relacao_agua_aglomerante_nbr` e o bloco `nbr12655` item a item.
 - Os valores ficam em `app/norma.py`. Confira com a edição da norma que você usa.
 
 ## Limitações / próximos passos
