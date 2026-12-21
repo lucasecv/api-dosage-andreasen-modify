@@ -30,7 +30,7 @@
   .material { border:1px solid var(--borda); border-radius:6px; padding:12px; margin-bottom:10px; }
   .material .topo { display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
   .material .topo label { flex:0 0 auto; }
-  .material .topo label.nome { flex:1 1 200px; }
+  .material .topo label.nome { flex:1 1 150px; }
   .material .curva { margin-top:10px; display:grid; grid-template-columns:200px 1fr; gap:10px; align-items:start; }
   .remover { margin-left:auto; color:var(--erro); border-color:transparent; }
   table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
@@ -88,9 +88,12 @@
       <label>Dmax (µm) — opcional<input id="dmax" type="number" step="any"><small class="lim" data-lim="dmax"></small></label>
       <label>Relação água/aglomerante *<input id="aag" type="number" step="0.01" value="0.45"><small class="lim" data-lim="aag"></small></label>
       <label>Teor de ar (%)<input id="ar" type="number" step="0.1" value="2"><small class="lim" data-lim="ar"></small></label>
-      <label>Aditivo (% s/ aglomerante)<input id="aditivo" type="number" step="0.1" value="0"><small class="lim" data-lim="aditivo"></small></label>
-      <label>Massa esp. do aditivo (kg/m³)<input id="rhoAditivo" type="number" value="1100"><small class="lim" data-lim="rhoAditivo"></small></label>
     </div>
+    <h3>Aditivos químicos</h3>
+    <div id="aditivos"></div>
+    <datalist id="tiposAditivo"><option>Superplastificante</option><option>Plastificante</option><option>Incorporador de ar</option><option>Retardador de pega</option><option>Acelerador de pega</option><option>Modificador de viscosidade</option><option>Redutor de retração</option></datalist>
+    <button id="btnAditivo">+ Aditivo</button>
+    <p class="dica">O teor é sobre a massa de aglomerante; use a dosagem da ficha técnica. Se usar incorporador de ar, ajuste também o teor de ar: a API não calcula esse efeito.</p>
     <h3>Aplicação</h3>
     <div class="grade">
       <label>Tipo de aplicação
@@ -127,16 +130,26 @@
       <label>Teor mínimo (%)<input id="otMin" type="number" step="any" value="0"><small class="lim" data-lim="otMin"></small></label>
       <label>Teor máximo (%)<input id="otMax" type="number" step="any" value="30"><small class="lim" data-lim="otMax"></small></label>
       <label>Passo (%)<input id="otPasso" type="number" step="any" value="1"><small class="lim" data-lim="otPasso"></small></label>
-      <label>Peso do empacotamento<input id="otPE" type="number" step="0.1" min="0" value="0.6"><small class="lim" data-lim="otPE"></small></label>
-      <label>Peso do MPT<input id="otPM" type="number" step="0.1" min="0" value="0.3"><small class="lim" data-lim="otPM"></small></label>
-      <label>Peso do IPS<input id="otPI" type="number" step="0.1" min="0" value="0.1"><small class="lim" data-lim="otPI"></small></label>
+      <label>Critério<select id="otCriterio"><option value="empacotamento">Empacotamento primeiro</option><option value="pesos">Pesos</option></select></label>
+      <label data-peso class="oculto">Peso do empacotamento<input id="otPE" type="number" step="0.1" min="0" value="0.6"><small class="lim" data-lim="otPE"></small></label>
+      <label data-peso class="oculto">Peso do MPT<input id="otPM" type="number" step="0.1" min="0" value="0.3"><small class="lim" data-lim="otPM"></small></label>
+      <label data-peso class="oculto">Peso do IPS<input id="otPI" type="number" step="0.1" min="0" value="0.1"><small class="lim" data-lim="otPI"></small></label>
     </div>
-    <p class="dica">O teor é a parte da adição no total de aglomerantes. O teor máximo é o limite da busca: use o limite técnico da adição (a sílica ativa costuma ficar até cerca de 10 %).</p>
+    <p class="dica">Mostra a comparação de todos os teores. Para usar o ótimo direto no traço, escolha "Teor ótimo (calculado)" na adição. O teor é a parte da adição no total de aglomerantes. O teor máximo é o limite da busca: use o limite técnico da adição (a sílica ativa costuma ficar até cerca de 10 %).</p>
     <div class="acoes"><button id="btnOtimo">Calcular teor ótimo</button></div>
   </section>
 
   <section id="resultado" class="oculto"></section>
 </main>
+
+<template id="tplAditivo">
+  <div class="material aditivo"><div class="topo">
+    <label class="nome">Nome *<input data-a="nome" list="tiposAditivo"></label>
+    <label>Teor (%) *<input data-a="teor" type="number" step="any" min="0" style="width:110px"><small class="lim" data-lim="aditivo"></small></label>
+    <label>Massa esp. (kg/m³)<input data-a="rho" type="number" value="1100" style="width:125px"><small class="lim" data-lim="rhoAditivo"></small></label>
+    <button class="remover" title="Remover aditivo">Remover</button>
+  </div></div>
+</template>
 
 <template id="tplMaterial">
   <div class="material">
@@ -149,7 +162,8 @@
       <label>Conta na NBR 12655?
         <select data-k="conta_na_nbr"><option value="">Automático</option><option value="true">Sim</option><option value="false">Não (fíler inerte)</option></select></label>
       <label data-sub>Substituição do cimento
-        <select data-k="sub_base"><option value="">Fração livre</option><option value="massa">Teor fixo em massa</option><option value="volume">Teor fixo em volume</option></select></label>
+        <select data-k="sub_base"><option value="">Fração livre</option><option value="massa">Teor fixo em massa</option><option value="volume">Teor fixo em volume</option><option value="otimo">Teor ótimo (calculado)</option></select></label>
+      <label data-sub-max>Teor máx. (% massa)<input data-k="sub_max" type="number" step="any" min="0" style="width:110px"><small class="lim" data-lim="sub_max"></small></label>
       <label data-sub-teor>Teor (% do aglom.)<input data-k="sub_teor" type="number" step="any" min="0" style="width:90px"><small class="lim" data-lim="sub_teor"></small></label>
       <button class="remover" title="Remover material">Remover</button>
     </div>
@@ -216,7 +230,8 @@ function adicionarMaterial(dados = {}) {
   const mostrarSub = () => {
     const fixo = agl.checked && !!subBase.value;
     el.querySelector("[data-sub]").classList.toggle("oculto", !agl.checked);
-    el.querySelector("[data-sub-teor]").classList.toggle("oculto", !fixo);
+    el.querySelector("[data-sub-teor]").classList.toggle("oculto", !fixo || subBase.value === "otimo");
+    el.querySelector("[data-sub-max]").classList.toggle("oculto", !fixo || subBase.value !== "otimo");
     // com teor fixo, os limites de fração não são usados
     for (const k of ["fracao_min_pct", "fracao_max_pct"]) el.querySelector(`[data-k="${k}"]`).disabled = fixo;
   };
@@ -249,7 +264,8 @@ function atualizarAdicoes() {
   if (nomes.includes(antes)) sel.value = antes; else sugerirTeorMaximo();
 }
 // limite inicial da busca; a pessoa pode mudar
-function sugerirTeorMaximo() { $("otMax").value = /s[ií]lica/i.test($("otMaterial").value) ? 10 : 30; }
+function teorMaximoPadrao(nome) { return /s[ií]lica/i.test(nome) ? 10 : 30; }
+function sugerirTeorMaximo() { $("otMax").value = teorMaximoPadrao($("otMaterial").value); }
 
 function carregarMateriais(lista) {
   $("materiais").replaceChildren();
@@ -287,6 +303,22 @@ function materialParaApi(d) {
   return m;
 }
 
+function adicionarAditivo() {
+  const e = $("tplAditivo").content.firstElementChild.cloneNode(true);
+  e.querySelector(".remover").addEventListener("click", () => e.remove());
+  $("aditivos").appendChild(e);
+  atualizarLimites();
+}
+
+function lerAditivos() {
+  return [...document.querySelectorAll(".aditivo")].map((e, i) => {
+    const v = (k) => e.querySelector(`[data-a="${k}"]`).value;
+    const nome = v("nome").trim() || `Aditivo ${i + 1}`;
+    if (num(v("teor")) === undefined) throw new Error(`${nome}: informe o teor, ou remova o aditivo.`);
+    return { nome, teor_pct: num(v("teor")), massa_especifica: num(v("rho")) ?? 1100 };
+  });
+}
+
 function montarRequisicao() {
   conferirObrigatorios();
   const req = {
@@ -295,8 +327,7 @@ function montarRequisicao() {
     dosagem: {
       relacao_agua_aglomerante: num($("aag").value),
       teor_ar_pct: num($("ar").value) ?? 0,
-      teor_aditivo_pct: num($("aditivo").value) ?? 0,
-      massa_especifica_aditivo: num($("rhoAditivo").value) ?? 1100,
+      aditivos: lerAditivos(),
     },
   };
   if (num($("dmin").value)) req.curva.dmin_um = num($("dmin").value);
@@ -307,6 +338,8 @@ function montarRequisicao() {
   }
   if ($("aplicacao").value === "bombeavel") req.bombeamento = { diametro_tubo_mm: num($("tubo").value), tipo_agregado: $("agregado").value };
   req.substituicoes = lerFormularioMateriais().filter(m => m.eh_aglomerante && m.sub_base).map(m => {
+    if (m.sub_base === "otimo")
+      return { material: m.nome || "Material", base: "massa", otimizar: true, teor_max_pct: num(m.sub_max) ?? teorMaximoPadrao(m.nome) };
     if (num(m.sub_teor) === undefined) throw new Error(`${m.nome}: informe o teor de substituição.`);
     return { material: m.nome || "Material", base: m.sub_base, teor_pct: num(m.sub_teor) };
   });
@@ -322,8 +355,8 @@ const LIMITES = {
   dmin: { texto: "Vazio = automático (mín. 0,1 sem ensaio a laser)", min: 0 },
   dmax: { texto: "Vazio = maior peneira com 100 % passante", min: 0 },
   ar: { texto: "0 a 30. Sem incorporador, cerca de 2", min: 0, max: 29.9 },
-  aditivo: { texto: "0 a 10. Use a dosagem da ficha técnica", min: 0, max: 9.99 },
-  rhoAditivo: { texto: "Da ficha técnica. Só importa se houver aditivo", min: 1 },
+  aditivo: { texto: "0 a 9,99", min: 0, max: 9.99 },
+  rhoAditivo: { texto: "Da ficha técnica", min: 1 },
   qmin: { texto: "Maior que 0 e menor que o q máximo", min: 0.001, max: 0.999 },
   qmax: { texto: "Menor que 1. Até 100 valores de q", min: 0.001, max: 0.999 },
   passo: { texto: "0,002 a 0,1", min: 0.0011, max: 0.1 },
@@ -339,6 +372,7 @@ const LIMITES = {
   d10_um: { texto: "Opcional", min: 0.0001 }, d50_um: { texto: "Informe ao menos um dos três", min: 0.0001 }, d90_um: { texto: "Opcional", min: 0.0001 },
   n_rrsb: { texto: "0,31 a 2,99", min: 0.301, max: 2.999 }, n_rrsb_b: { texto: "0,31 a 2,99", min: 0.301, max: 2.999 },
   blaine_cm2_g: { texto: "501 a 19.999. Se for m²/kg, × 10", min: 501, max: 19999 },
+  sub_max: { texto: "Vazio = 10 (sílica) ou 30", min: 0.001, max: 99.9 },
   sub_teor: { texto: "0 a 99", min: 0, max: 99.99 },
 };
 
@@ -453,7 +487,7 @@ function mostrarTraco(d) {
   const s = painel("Traço por m³");
   const kpis = el("div", { class: "kpis" },
     ...[["Aglomerante NBR (kg/m³)", fmt(d.consumo_aglomerante_nbr_kg_m3)], ["Aglomerante a/ag (kg/m³)", fmt(d.consumo_aglomerante_kg_m3)],
-        ["Água (kg/m³)", fmt(d.agua_kg_m3)], ["a/ag NBR", fmt(d.relacao_agua_aglomerante_nbr, 3)], ["Aditivo (kg/m³)", fmt(d.aditivo_kg_m3, 2)],
+        ["Água (kg/m³)", fmt(d.agua_kg_m3)], ["a/ag NBR", fmt(d.relacao_agua_aglomerante_nbr, 3)], ["Aditivos, total (kg/m³)", fmt(d.aditivo_kg_m3, 2)],
         ["Massa esp. fresco (kg/m³)", fmt(d.massa_especifica_fresco_kg_m3, 0)], ["R² do ajuste", fmt(d.ajuste.r2, 4)],
         ["Desvio máx. (p.p.)", fmt(d.ajuste.desvio_maximo_pp, 2)],
         ["IPS, entre finos (µm)", fmt(d.reologia.ips_um, 3)], ["MPT, entre agregados (µm)", fmt(d.reologia.mpt_um)],
@@ -471,10 +505,12 @@ function mostrarTraco(d) {
   s.append(tabela(["Material", "% vol. nos sólidos", "Consumo (kg/m³)", "Traço unitário"],
     [...d.materiais.map(m => [m.nome, fmt(m.fracao_volume_solidos_pct, 2), fmt(m.consumo_kg_m3), fmt(m.traco_unitario, 3)]),
      ["Água", "—", fmt(d.agua_kg_m3), fmt(d.agua_kg_m3 / d.consumo_aglomerante_kg_m3, 3)],
-     ["Aditivo", "—", fmt(d.aditivo_kg_m3, 2), fmt(d.aditivo_kg_m3 / d.consumo_aglomerante_kg_m3, 4)]]));
+     ...d.aditivos.map(a => [a.nome, "—", fmt(a.consumo_kg_m3, 2), fmt(a.teor_pct / 100, 4)])]));
   if (d.teores_adicoes.length > 1) {
     s.append(el("h3", {}, "Composição do aglomerante"));
     s.append(tabela(["Aglomerante", "% em massa", "% em volume"], d.teores_adicoes.map(t => [t.material, fmt(t.massa_pct), fmt(t.volume_pct)])));
+    for (const o of d.teores_otimos) s.append(el("p", { class: "dica" }, `${o.material}: teor ótimo de ${br(o.teor_pct)} %, calculado antes do traço pelo empacotamento.` +
+      (o.faixa_pct[0] !== o.faixa_pct[1] ? ` Entre ${br(o.faixa_pct[0])} % e ${br(o.faixa_pct[1])} % o ajuste é praticamente o mesmo.` : "")));
   }
   if (d.bombeamento) {
     const b = d.bombeamento;
@@ -546,12 +582,13 @@ function mostrarOtimo(d) {
   // cada critério em % do seu melhor valor, para caberem no mesmo eixo
   const melhorDesvio = Math.min(...d.resultados.map(r => r.desvio_rms_pp));
   const maior = (k) => Math.max(...d.resultados.map(r => r[k] ?? 0));
+  const destaque = { borderWidth: 3, pointRadius: d.resultados.map(r => r.teor_pct === d.teor_otimo_pct ? 6 : 0) };
   const serie = (label, cor, f, extra = {}) => ({ label, data: d.resultados.map(r => ({ x: r.teor_pct, y: f(r) })), borderColor: cor, backgroundColor: cor, borderWidth: 2, pointRadius: 0, ...extra });
   grafico = new Chart(box.firstChild, {
     type: "line",
     data: { datasets: [
-      serie("Índice", "#2a5bd7", r => r.indice * 100, { borderWidth: 3, pointRadius: d.resultados.map(r => r.teor_pct === d.teor_otimo_pct ? 6 : 0) }),
-      serie("Empacotamento", "#c2410c", r => melhorDesvio / r.desvio_rms_pp * 100, { borderDash: [6, 4] }),
+      ...(d.criterio === "pesos" ? [serie("Índice", "#2a5bd7", r => r.indice * 100, destaque)] : []),
+      serie("Empacotamento", "#c2410c", r => melhorDesvio / r.desvio_rms_pp * 100, d.criterio === "pesos" ? { borderDash: [6, 4] } : destaque),
       serie("MPT", "#1d7a46", r => (r.mpt_um ?? 0) / maior("mpt_um") * 100, { borderDash: [6, 4] }),
       serie("IPS", "#7c3aed", r => (r.ips_um ?? 0) / maior("ips_um") * 100, { borderDash: [2, 3] }),
     ] },
@@ -579,7 +616,7 @@ function mostrarSensibilidade(d) {
 function exportarCsv(d) {
   const L = [["Material", "% vol. sólidos", "Consumo (kg/m³)", "Traço unitário"]];
   d.materiais.forEach(m => L.push([m.nome, m.fracao_volume_solidos_pct, m.consumo_kg_m3, m.traco_unitario]));
-  L.push(["Água", "", d.agua_kg_m3, ""], ["Aditivo", "", d.aditivo_kg_m3, ""], []);
+  L.push(["Água", "", d.agua_kg_m3, ""], ...d.aditivos.map(a => [a.nome, "", a.consumo_kg_m3, a.teor_pct / 100]), []);
   L.push(["q", d.parametros.q], ["Dmin (µm)", d.parametros.dmin_um], ["Dmax (µm)", d.parametros.dmax_um],
     ["a/ag", d.parametros.relacao_agua_aglomerante], ["a/ag NBR", d.relacao_agua_aglomerante_nbr], ["R²", d.ajuste.r2],
     ["IPS (µm)", d.reologia.ips_um], ["MPT (µm)", d.reologia.mpt_um], ["Finos < 0,125 mm (kg/m³)", d.reologia.finos_lt_125um_kg_m3],
@@ -622,14 +659,17 @@ $("btnSens").addEventListener("click", () => executar(this, async () => {
 $("btnOtimo").addEventListener("click", () => executar(this, async () => {
   if (!$("otMaterial").value) throw new Error("Cadastre uma adição marcada como aglomerante (sílica ativa, metacaulim, cinza volante ou escória).");
   const req = { ...montarRequisicao(), material: $("otMaterial").value, base: $("otBase").value,
-    teor_min_pct: num($("otMin").value) ?? 0, teor_max_pct: num($("otMax").value), passo_pct: num($("otPasso").value),
+    teor_min_pct: num($("otMin").value) ?? 0, teor_max_pct: num($("otMax").value), passo_pct: num($("otPasso").value), criterio: $("otCriterio").value,
     pesos: { empacotamento: num($("otPE").value) ?? 0, ips: num($("otPI").value) ?? 0, mpt: num($("otPM").value) ?? 0 } };
   mostrarOtimo(await chamar("traco/substituicao-otima", req));
 }));
 $("otMaterial").addEventListener("change", sugerirTeorMaximo);
+$("otCriterio").addEventListener("change", () =>
+  document.querySelectorAll("[data-peso]").forEach(e => e.classList.toggle("oculto", $("otCriterio").value !== "pesos")));
 $("aplicacao").addEventListener("change", () =>
   document.querySelectorAll("[data-bomb]").forEach(e => e.classList.toggle("oculto", !$("aplicacao").value)));
 
+$("btnAditivo").addEventListener("click", adicionarAditivo);
 document.querySelectorAll("section")[1].addEventListener("input", atualizarLimites);
 document.querySelectorAll("section")[1].addEventListener("change", atualizarLimites);
 

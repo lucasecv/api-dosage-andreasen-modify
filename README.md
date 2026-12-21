@@ -39,6 +39,7 @@ Abra `http://localhost:8000/` (ou o endereço publicado). Pela página você:
 
 - vê, junto de cada campo, o mínimo, o máximo ou a faixa recomendada (os obrigatórios têm `*`);
 - cadastra os materiais com a granulometria por ensaio, D10/D50/D90, Blaine ou curva típica;
+- informa um ou mais aditivos químicos;
 - salva e abre listas de materiais em JSON (e elas ficam guardadas no navegador);
 - calcula o traço, a varredura de q e a sensibilidade dos finos sem ensaio;
 - vê a verificação da NBR 12655 e o gráfico curva alvo × mistura;
@@ -103,7 +104,13 @@ Campos de cada material:
 `curva`: `q` (padrão 0,25), `dmin_um` e `dmax_um`, ambos opcionais. Se forem omitidos,
 são calculados a partir das curvas, junto com `n_pontos`. No cálculo automático do Dmin, as curvas
 estimadas (sem ensaio) contam só a partir de 0,1 µm, porque a cauda mais fina delas não é medida.
-`dosagem`: `relacao_agua_aglomerante`, `teor_ar_pct`, `teor_aditivo_pct`, `massa_especifica_aditivo`.
+`dosagem`: `relacao_agua_aglomerante`, `teor_ar_pct` e `aditivos`, com um ou mais aditivos químicos (teor em %
+sobre a massa de aglomerante). Para um só, `teor_aditivo_pct` e `massa_especifica_aditivo` continuam valendo.
+
+```json
+"aditivos": [{"nome": "Superplastificante", "teor_pct": 0.8, "massa_especifica": 1080},
+             {"nome": "Retardador de pega", "teor_pct": 0.3, "massa_especifica": 1150}]
+```
 
 A resposta traz:
 
@@ -254,16 +261,37 @@ Os limites ficam em `app/bombeamento.py`.
 "substituicoes": [{"material": "Sílica ativa", "base": "massa", "teor_pct": 8}]
 ```
 
-**Teor ótimo — `POST /traco/substituicao-otima`** (exemplo em `exemplos/substituicao_otima.json`).
-Recalcula o traço para cada teor, com a/ag constante, e escolhe o de maior índice:
+**Teor ótimo no traço:** a API calcula primeiro o teor ótimo e o usa como teor fixo. Vale também para a
+varredura de q e a sensibilidade, com o ótimo do `q` informado em `curva`.
 
-    índice = p_emp · (menor desvio RMS / desvio RMS) + p_ips · (IPS / maior IPS) + p_mpt · (MPT / maior MPT)
+```json
+"substituicoes": [{"material": "Sílica ativa", "base": "massa", "otimizar": true, "teor_max_pct": 10}]
+```
 
-O índice e os pesos padrão (0,6 / 0,1 / 0,3) são critérios **deste projeto**, não de norma. O IPS pesa
-pouco porque cai sempre que entra um material mais fino que o cimento, e só se liga à viscosidade em
-condições específicas (Ortega et al., Cerâmica 45(295), 1999). A resposta mostra também o ótimo de cada
-critério sozinho. Teores que não atendem ao bombeamento ou à NBR 12655 não concorrem, se houver outros.
+**Comparar os teores — `POST /traco/substituicao-otima`** (exemplo em `exemplos/substituicao_otima.json`).
+Recalcula o traço para cada teor, com a/ag constante. Dois critérios:
+
+- `"criterio": "empacotamento"` (padrão): menor desvio em relação à curva. Entre teores a até 0,5 % desse
+  desvio, vence o de maior MPT e, se ainda empatar, o de maior IPS.
+- `"criterio": "pesos"`: maior `p_emp · (menor desvio / desvio) + p_ips · (IPS / maior IPS) + p_mpt · (MPT / maior MPT)`.
+
+Teores que não atendem ao bombeamento, à NBR 12655 ou ao IPS mínimo não concorrem, se houver outros.
 Resistência e atividade pozolânica não entram na conta.
+
+### O que a literatura diz sobre IPS, MPT e empacotamento
+
+Não encontramos publicação com pesos numéricos para combinar R², IPS e MPT. Os pesos (0,6 / 0,1 / 0,3) são
+deste projeto. O que existe são estudos com o filme de água (WFT) e o filme de pasta (PFT), que têm a mesma
+forma: **IPS = 2 · WFT** e **MPT = 2 · PFT**.
+
+- Fluidez: o WFT é o fator mais importante e o PFT é o segundo (Kwan e Li, *Combined effects of water film
+  thickness and paste film thickness on rheology of mortar*, DOI 10.1617/s11527-012-9837-y).
+- Resistência: o máximo ocorreu com WFT pequeno e positivo, de 0,02 a 0,05 µm em pastas (*Roles of Packing
+  Density and Water Film Thickness in Rheology and Strength of Cement Paste*) e perto de 0 em argamassas (Li, Chen e
+  Kwan, *Advances in Cement Research* 25(3), 171-182, 2013).
+
+Por isso o IPS entra como **mínimo** (0,04 µm; aviso abaixo de 0,10 µm), e não como algo a maximizar ou
+minimizar. Nesses estudos a compacidade é medida; aqui é estimada, então o limite é uma referência.
 
 ## Limitações / próximos passos
 

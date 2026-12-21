@@ -146,11 +146,7 @@
   "material": "Sílica ativa",
   "base": "massa",
   "teor_min_pct": 0,
-  "teor_max_pct": 10,
+  "teor_max_pct": 15,
   "passo_pct": 1,
-  "pesos": {
-    "empacotamento": 0.6,
-    "ips": 0.1,
-    "mpt": 0.3
-  }
+  "criterio": "empacotamento"
 }

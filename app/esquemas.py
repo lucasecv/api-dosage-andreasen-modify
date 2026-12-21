@@ -84,11 +84,45 @@ class ParametrosCurva(BaseModel):
     n_pontos: int = Field(80, ge=10, le=500)
 
 
+class Aditivo(BaseModel):
+    nome: str = Field(..., min_length=1, examples=["Superplastificante"])
+    teor_pct: float = Field(..., ge=0, lt=10, description="% sobre a massa de aglomerante")
+    massa_especifica: float = Field(1100, gt=0, description="kg/m³")
+
+
 class ParametrosDosagem(BaseModel):
     relacao_agua_aglomerante: float = Field(..., gt=0, lt=2, examples=[0.45])
     teor_ar_pct: float = Field(2.0, ge=0, lt=30)
     teor_aditivo_pct: float = Field(0.0, ge=0, lt=10, description="% sobre a massa de aglomerante")
     massa_especifica_aditivo: float = Field(1100, gt=0)
+    aditivos: list[Aditivo] = Field(
+        default_factory=list, max_length=10,
+        description="Um ou mais aditivos químicos. Substitui teor_aditivo_pct, que continua valendo para um só")
+
+    @model_validator(mode="after")
+    def _validar(self):
+        if self.aditivos and self.teor_aditivo_pct > 0:
+            raise ValueError("Use 'aditivos' ou 'teor_aditivo_pct', não os dois.")
+        nomes = [a.nome for a in self.aditivos]
+        if len(set(nomes)) != len(nomes):
+            raise ValueError("Cada aditivo precisa de um nome diferente.")
+        if sum(a.teor_pct for a in self.aditivos) >= 20:
+            raise ValueError("A soma dos teores de aditivo deve ser menor que 20 %.")
+        return self
+
+    def lista_aditivos(self) -> list[Aditivo]:
+        if self.aditivos:
+            return self.aditivos
+        if self.teor_aditivo_pct > 0:
+            return [Aditivo(nome="Aditivo", teor_pct=self.teor_aditivo_pct, massa_especifica=self.massa_especifica_aditivo)]
+        return []
+
+    def aditivo_equivalente(self) -> tuple[float, float]:
+        """Teor total (%) e massa específica que dá o mesmo volume que a soma dos aditivos."""
+        itens = self.lista_aditivos()
+        teor = sum(a.teor_pct for a in itens)
+        volume = sum(a.teor_pct / a.massa_especifica for a in itens)
+        return teor, teor / volume if volume > 0 else self.massa_especifica_aditivo
 
 
 class ParametrosNorma(BaseModel):
@@ -110,7 +144,17 @@ class ParametrosBombeamento(BaseModel):
 class ItemSubstituicao(BaseModel):
     material: str = Field(..., description="Nome da adição (igual ao da lista de materiais)")
     base: Literal["massa", "volume"] = Field("massa", description="Base em que o teor é contado")
-    teor_pct: float = Field(..., ge=0, lt=100, description="% da adição no total de aglomerantes (cimento + adições)")
+    teor_pct: Optional[float] = Field(
+        None, ge=0, lt=100, description="% da adição no total de aglomerantes (cimento + adições)")
+    otimizar: bool = Field(
+        False, description="Calcula primeiro o teor ótimo (pelo empacotamento) e o fixa no traço, no lugar de 'teor_pct'")
+    teor_max_pct: float = Field(30, gt=0, lt=100, description="Maior teor testado quando 'otimizar' é true")
+
+    @model_validator(mode="after")
+    def _validar(self):
+        if not self.otimizar and self.teor_pct is None:
+            raise ValueError(f"{self.material}: informe 'teor_pct' ou use 'otimizar': true.")
+        return self
 
 
 class RequisicaoTraco(BaseModel):
@@ -151,7 +195,8 @@ class RespostaTraco(BaseModel):
     parametros: dict
     materiais: list[ResultadoMaterial]
     agua_kg_m3: float
-    aditivo_kg_m3: float
+    aditivo_kg_m3: float = Field(..., description="Soma dos aditivos")
+    aditivos: list[dict] = Field([], description="Consumo de cada aditivo")
     consumo_aglomerante_kg_m3: float
     massa_especifica_fresco_kg_m3: float
     volumes_m3: dict
@@ -165,6 +210,7 @@ class RespostaTraco(BaseModel):
     nbr12655: Optional[dict] = None
     reologia: dict = Field(..., description="IPS e MPT (µm), finos < 125 µm e argamassa fina")
     teores_adicoes: list[dict] = Field([], description="Teor de cada aglomerante no total, em massa e em volume")
+    teores_otimos: list[dict] = Field([], description="Adições cujo teor foi otimizado antes do traço")
     bombeamento: Optional[dict] = None
     avisos: list[str] = []
 
@@ -253,8 +299,13 @@ class RequisicaoSubstituicaoOtima(RequisicaoTraco):
     base: Literal["massa", "volume"] = "massa"
     teor_min_pct: float = Field(0, ge=0, lt=100)
     teor_max_pct: float = Field(30, gt=0, lt=100, description="Limite da busca; use o limite técnico da adição")
-    passo_pct: float = Field(1, ge=0.1, le=20)
-    pesos: PesosOtimo = PesosOtimo()
+    passo_pct: float = Field(1, gt=0, le=20)
+    criterio: Literal["empacotamento", "pesos"] = Field(
+        "empacotamento",
+        description="empacotamento: menor desvio em relação à curva, com MPT e IPS só no desempate. "
+        "pesos: maior índice ponderado",
+    )
+    pesos: PesosOtimo = Field(PesosOtimo(), description="Só usados com criterio = 'pesos'")
 
 
 class ItemSubstituicaoOtima(BaseModel):
@@ -277,9 +328,10 @@ class ItemSubstituicaoOtima(BaseModel):
 class RespostaSubstituicaoOtima(BaseModel):
     material: str
     base: str
+    criterio: str
     pesos: dict = Field(..., description="Pesos normalizados (somam 1)")
     teor_otimo_pct: float
-    faixa_otima_pct: list[float] = Field(..., description="Teores contíguos com índice até 0,01 abaixo do ótimo")
+    faixa_otima_pct: list[float] = Field(..., description="Teores vizinhos com resultado praticamente igual")
     otimos_por_criterio: dict = Field(..., description="Teor ótimo olhando cada critério sozinho")
     resultados: list[ItemSubstituicaoOtima]
     observacoes: list[str]
