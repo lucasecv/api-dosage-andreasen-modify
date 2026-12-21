@@ -342,3 +342,15 @@ def test_substituicao_otima_com_um_so_peso():
         assert d["teor_otimo_pct"] == d["otimos_por_criterio"][criterio]
     zero = {"empacotamento": 0, "ips": 0, "mpt": 0}
     assert cliente.post("/traco/substituicao-otima", json={**base, "pesos": zero}).status_code == 422
+
+
+# ----------------------------------------------------------------- Dmin automático
+def test_dmin_automatico_ignora_cauda_estimada():
+    req = _exemplo_blaine()
+    d = cliente.post("/traco", json=req).json()
+    assert d["parametros"]["dmin_um"] == 0.1
+    assert any("Dmin automático" in a for a in d["avisos"])
+    # o valor informado e o de ensaio continuam valendo
+    req["curva"]["dmin_um"] = 0.02
+    assert cliente.post("/traco", json=req).json()["parametros"]["dmin_um"] == 0.02
+    assert cliente.post("/traco", json=EXEMPLO).json()["parametros"]["dmin_um"] == 0.05

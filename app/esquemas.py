@@ -79,7 +79,7 @@ class Material(BaseModel):
 
 class ParametrosCurva(BaseModel):
     q: float = Field(0.25, gt=0, lt=1, description="Módulo de distribuição")
-    dmin_um: Optional[float] = Field(None, gt=0, description="Se omitido: menor tamanho informado")
+    dmin_um: Optional[float] = Field(None, gt=0, description="Se omitido: menor tamanho informado; em curvas estimadas, no mínimo 0,1 µm")
     dmax_um: Optional[float] = Field(None, gt=0, description="Se omitido: menor tamanho em que todos passam 100 %")
     n_pontos: int = Field(80, ge=10, le=500)
 
