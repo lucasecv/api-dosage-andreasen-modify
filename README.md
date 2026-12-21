@@ -4,6 +4,9 @@ API REST (FastAPI) que encontra as proporções dos materiais para que a granulo
 da mistura fique o mais próxima possível da curva de Andreasen modificada
 (modelo de Funk & Dinger). Depois converte o resultado em consumo por m³.
 
+A explicação do cálculo, de como ler os resultados e a literatura usada estão em
+[Como a API de dosagem calcula o traço](https://claude.ai/artifact/EKVNsUfoA2TgBVw7CYFoja).
+
 ## O modelo
 
     CPFT(D) = 100 · (D^q − Dmin^q) / (Dmax^q − Dmin^q)
