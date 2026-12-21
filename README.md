@@ -282,13 +282,14 @@ Resistência e atividade pozolânica não entram na conta.
 
 Não encontramos publicação com pesos numéricos para combinar R², IPS e MPT. Os pesos (0,6 / 0,1 / 0,3) são
 deste projeto. O que existe são estudos com o filme de água (WFT) e o filme de pasta (PFT), que têm a mesma
-forma: **IPS = 2 · WFT** e **MPT = 2 · PFT**.
+forma do IPS e do MPT. Na pasta de finos, com os mesmos sólidos, **IPS = 2 · WFT**. Em argamassas a igualdade
+não vale: o WFT delas divide pela área de todos os sólidos, e o PFT separa finos e grossos em 75 µm, não em 125 µm.
 
 - Fluidez: o WFT é o fator mais importante e o PFT é o segundo (Kwan e Li, *Combined effects of water film
   thickness and paste film thickness on rheology of mortar*, DOI 10.1617/s11527-012-9837-y).
-- Resistência: o máximo ocorreu com WFT pequeno e positivo, de 0,02 a 0,05 µm em pastas (*Roles of Packing
-  Density and Water Film Thickness in Rheology and Strength of Cement Paste*) e perto de 0 em argamassas (Li, Chen e
-  Kwan, *Advances in Cement Research* 25(3), 171-182, 2013).
+- Resistência: o máximo ocorreu com WFT pequeno e positivo, de 0,02 a 0,05 µm em pastas (Kwan e
+  Chen, *J. Adv. Concr. Technol.* 10(10), 332-344, 2012, DOI 10.3151/jact.10.332) e perto de 0 em argamassas (Li, Chen e
+  Kwan, *Advances in Cement Research* 25(3), 171-182, 2013, DOI 10.1680/adcr.12.00003).
 
 Por isso o IPS entra como **mínimo** (0,04 µm; aviso abaixo de 0,10 µm), e não como algo a maximizar ou
 minimizar. Nesses estudos a compacidade é medida; aqui é estimada, então o limite é uma referência.
