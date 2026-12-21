@@ -102,11 +102,29 @@ class ParametrosNorma(BaseModel):
     )
 
 
+class ParametrosBombeamento(BaseModel):
+    diametro_tubo_mm: float = Field(125, gt=20, le=300, description="Menor diâmetro interno da tubulação ou mangote")
+    tipo_agregado: Literal["britado", "seixo"] = "britado"
+
+
+class ItemSubstituicao(BaseModel):
+    material: str = Field(..., description="Nome da adição (igual ao da lista de materiais)")
+    base: Literal["massa", "volume"] = Field("massa", description="Base em que o teor é contado")
+    teor_pct: float = Field(..., ge=0, lt=100, description="% da adição no total de aglomerantes (cimento + adições)")
+
+
 class RequisicaoTraco(BaseModel):
     materiais: list[Material] = Field(..., min_length=2)
     curva: ParametrosCurva = ParametrosCurva()
     dosagem: ParametrosDosagem
     norma: Optional[ParametrosNorma] = Field(None, description="Verificação da NBR 12655 (opcional)")
+    bombeamento: Optional[ParametrosBombeamento] = Field(
+        None, description="Modo bombeável: confere o traço contra as recomendações para bombeamento (opcional)")
+    substituicoes: list[ItemSubstituicao] = Field(
+        default_factory=list,
+        description="Adições com teor fixo de substituição do cimento. Quem não está na lista tem fração livre. "
+        "Com teor fixo, fracao_min_pct e fracao_max_pct da adição são ignorados.",
+    )
 
 
 class RequisicaoCurva(BaseModel):
@@ -145,6 +163,9 @@ class RespostaTraco(BaseModel):
         "('empacotamento' ou 'norma'): o traço usa o maior dos dois")
     relacao_agua_aglomerante_nbr: float
     nbr12655: Optional[dict] = None
+    reologia: dict = Field(..., description="IPS e MPT (µm), finos < 125 µm e argamassa fina")
+    teores_adicoes: list[dict] = Field([], description="Teor de cada aglomerante no total, em massa e em volume")
+    bombeamento: Optional[dict] = None
     avisos: list[str] = []
 
 
@@ -188,6 +209,10 @@ class ItemVarredura(BaseModel):
     consumo_empacotamento_kg_m3: float
     criterio_consumo: str
     atende_nbr12655: Optional[bool] = None
+    ips_um: Optional[float] = None
+    mpt_um: Optional[float] = None
+    finos_lt_125um_kg_m3: float
+    situacao_bombeamento: Optional[Literal["ok", "atencao", "fora"]] = None
     volume_pasta_l_m3: float = Field(..., description="Aglomerantes + água + aditivo + ar, em litros")
     fracao_finos_lt_125um_pct: float = Field(..., description="% em volume dos sólidos com D < 125 µm")
     materiais: dict[str, float] = Field(..., description="Consumo de cada material em kg/m³")
@@ -199,5 +224,63 @@ class RespostaVarreduraQ(BaseModel):
     parametros: dict
     resultados: list[ItemVarredura]
     q_melhor_ajuste: float = Field(..., description="q em que os materiais disponíveis melhor se encaixam")
+    q_recomendado_bombeavel: Optional[float] = Field(
+        None, description="Modo bombeável: q de melhor ajuste entre os que atendem às recomendações")
+    observacoes: list[str]
+    avisos: list[str] = []
+
+
+class PesosOtimo(BaseModel):
+    """
+    O IPS pesa pouco por padrão: ele cai sempre que entra um material mais fino que o
+    cimento e só se liga à viscosidade em condições específicas (Ortega et al.,
+    Cerâmica 45(295), 1999).
+    """
+
+    empacotamento: float = Field(0.6, ge=0)
+    ips: float = Field(0.1, ge=0)
+    mpt: float = Field(0.3, ge=0)
+
+    @model_validator(mode="after")
+    def _validar(self):
+        if self.empacotamento + self.ips + self.mpt <= 0:
+            raise ValueError("Ao menos um peso deve ser maior que zero.")
+        return self
+
+
+class RequisicaoSubstituicaoOtima(RequisicaoTraco):
+    material: str = Field(..., description="Adição cujo teor será otimizado")
+    base: Literal["massa", "volume"] = "massa"
+    teor_min_pct: float = Field(0, ge=0, lt=100)
+    teor_max_pct: float = Field(30, gt=0, lt=100, description="Limite da busca; use o limite técnico da adição")
+    passo_pct: float = Field(1, ge=0.1, le=20)
+    pesos: PesosOtimo = PesosOtimo()
+
+
+class ItemSubstituicaoOtima(BaseModel):
+    teor_pct: float
+    teor_massa_pct: float
+    teor_volume_pct: float
+    indice: float = Field(..., description="0 a 1; maior é melhor")
+    r2: float
+    desvio_rms_pp: float
+    ips_um: Optional[float]
+    mpt_um: Optional[float]
+    consumo_aglomerante_nbr_kg_m3: float
+    agua_kg_m3: float
+    finos_lt_125um_kg_m3: float
+    situacao_bombeamento: Optional[Literal["ok", "atencao", "fora"]] = None
+    atende_nbr12655: Optional[bool] = None
+    materiais: dict[str, float]
+
+
+class RespostaSubstituicaoOtima(BaseModel):
+    material: str
+    base: str
+    pesos: dict = Field(..., description="Pesos normalizados (somam 1)")
+    teor_otimo_pct: float
+    faixa_otima_pct: list[float] = Field(..., description="Teores contíguos com índice até 0,01 abaixo do ótimo")
+    otimos_por_criterio: dict = Field(..., description="Teor ótimo olhando cada critério sozinho")
+    resultados: list[ItemSubstituicaoOtima]
     observacoes: list[str]
     avisos: list[str] = []

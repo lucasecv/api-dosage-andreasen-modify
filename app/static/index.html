@@ -21,6 +21,7 @@
   label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--sec); }
   label.check { flex-direction:row; align-items:center; gap:6px; color:var(--texto); font-size:13px; }
   input, select, textarea { font:inherit; color:inherit; border:1px solid var(--borda); border-radius:5px; padding:5px 7px; background:#fff; }
+  input:disabled { background:var(--fundo); color:var(--sec); }
   textarea { font-family:ui-monospace, Consolas, monospace; font-size:12px; min-height:96px; width:100%; }
   button { font:inherit; border:1px solid var(--borda); background:#fff; border-radius:6px; padding:7px 14px; cursor:pointer; }
   button.prim { background:var(--azul); border-color:var(--azul); color:#fff; font-weight:600; }
@@ -40,10 +41,12 @@
   .kpi { border:1px solid var(--borda); border-radius:6px; padding:8px 10px; }
   .kpi b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
   .kpi span { font-size:12px; color:var(--sec); }
-  .ok { color:var(--ok); font-weight:600; } .falha { color:var(--erro); font-weight:600; }
+  .ok { color:var(--ok); font-weight:600; } .atencao { color:var(--alerta); font-weight:600; } .falha { color:var(--erro); font-weight:600; }
   .avisos { margin:10px 0 0; padding-left:18px; color:var(--alerta); }
   .erro { color:var(--erro); white-space:pre-wrap; }
   .conclusao { padding:10px 12px; border-radius:6px; background:var(--fundo); margin-bottom:12px; }
+  .rolagem { overflow-x:auto; }
+  tr.otimo td { background:#eaf1ff; font-weight:600; }
   .graf { position:relative; height:340px; }
   .oculto { display:none; }
   .dica { color:var(--sec); font-size:12px; margin:4px 0 0; }
@@ -82,6 +85,14 @@
       <label>Aditivo (% s/ aglomerante)<input id="aditivo" type="number" step="0.1" value="0"></label>
       <label>Massa esp. do aditivo (kg/m³)<input id="rhoAditivo" type="number" value="1100"></label>
     </div>
+    <h3>Aplicação</h3>
+    <div class="grade">
+      <label>Tipo de aplicação
+        <select id="aplicacao"><option value="">Geral</option><option value="bombeavel">Concreto bombeável</option></select></label>
+      <label data-bomb class="oculto">Diâmetro do tubo ou mangote (mm)<input id="tubo" type="number" step="1" value="125"></label>
+      <label data-bomb class="oculto">Agregado graúdo<select id="agregado"><option value="britado">Brita</option><option value="seixo">Seixo rolado</option></select></label>
+    </div>
+    <p class="dica oculto" data-bomb>Recomendado para bombear: q entre 0,21 e 0,26. O traço é conferido quanto a finos, argamassa fina, Dmax e areia.</p>
     <h3>NBR 12655</h3>
     <div class="grade">
       <label>Classe de agressividade
@@ -103,6 +114,19 @@
       <button id="btnVarredura">Varredura de q</button>
       <button id="btnSens">Sensibilidade dos finos sem ensaio</button>
     </div>
+    <h3>Teor ótimo de substituição do cimento</h3>
+    <div class="grade">
+      <label>Adição<select id="otMaterial"></select></label>
+      <label>Base do teor<select id="otBase"><option value="massa">Em massa</option><option value="volume">Em volume</option></select></label>
+      <label>Teor mínimo (%)<input id="otMin" type="number" step="any" value="0"></label>
+      <label>Teor máximo (%)<input id="otMax" type="number" step="any" value="30"></label>
+      <label>Passo (%)<input id="otPasso" type="number" step="any" value="1"></label>
+      <label>Peso do empacotamento<input id="otPE" type="number" step="0.1" min="0" value="0.6"></label>
+      <label>Peso do MPT<input id="otPM" type="number" step="0.1" min="0" value="0.3"></label>
+      <label>Peso do IPS<input id="otPI" type="number" step="0.1" min="0" value="0.1"></label>
+    </div>
+    <p class="dica">O teor é a parte da adição no total de aglomerantes. O teor máximo é o limite da busca: use o limite técnico da adição (a sílica ativa costuma ficar até cerca de 10 %).</p>
+    <div class="acoes"><button id="btnOtimo">Calcular teor ótimo</button></div>
   </section>
 
   <section id="resultado" class="oculto"></section>
@@ -118,6 +142,9 @@
       <label class="check"><input data-k="eh_aglomerante" type="checkbox">Aglomerante</label>
       <label>Conta na NBR 12655?
         <select data-k="conta_na_nbr"><option value="">Automático</option><option value="true">Sim</option><option value="false">Não (fíler inerte)</option></select></label>
+      <label data-sub>Substituição do cimento
+        <select data-k="sub_base"><option value="">Fração livre</option><option value="massa">Teor fixo em massa</option><option value="volume">Teor fixo em volume</option></select></label>
+      <label data-sub-teor>Teor (% do aglom.)<input data-k="sub_teor" type="number" step="any" min="0" style="width:90px"></label>
       <button class="remover" title="Remover material">Remover</button>
     </div>
     <div class="curva">
@@ -155,6 +182,7 @@ let grafico = null;
 
 const EXEMPLO = [
   { nome: "Cimento CP II-F", massa_especifica: 3050, eh_aglomerante: true, forma: "blaine", blaine_cm2_g: 4000, fracao_min_pct: 10 },
+  { nome: "Sílica ativa", massa_especifica: 2200, eh_aglomerante: true, forma: "tipica", curva_tipica: "silica_ativa", fracao_max_pct: 3 },
   { nome: "Fíler calcário", massa_especifica: 2700, eh_aglomerante: false, forma: "tipica", curva_tipica: "filer_calcario", fracao_max_pct: 8 },
   { nome: "Areia fina", massa_especifica: 2650, forma: "ensaio", ensaio: "75;0\n150;8\n300;35\n600;75\n1180;95\n2360;100" },
   { nome: "Areia média", massa_especifica: 2650, forma: "ensaio", ensaio: "150;0\n300;6\n600;25\n1180;55\n2360;85\n4750;100" },
@@ -178,6 +206,16 @@ function adicionarMaterial(dados = {}) {
   const mostrar = () => el.querySelectorAll("[data-f]").forEach(d => d.classList.toggle("oculto", d.dataset.f !== forma.value));
   forma.addEventListener("change", () => { mostrar(); salvarLocal(); });
   mostrar();
+  const agl = el.querySelector('[data-k="eh_aglomerante"]'), subBase = el.querySelector('[data-k="sub_base"]');
+  const mostrarSub = () => {
+    const fixo = agl.checked && !!subBase.value;
+    el.querySelector("[data-sub]").classList.toggle("oculto", !agl.checked);
+    el.querySelector("[data-sub-teor]").classList.toggle("oculto", !fixo);
+    // com teor fixo, os limites de fração não são usados
+    for (const k of ["fracao_min_pct", "fracao_max_pct"]) el.querySelector(`[data-k="${k}"]`).disabled = fixo;
+  };
+  el.addEventListener("change", mostrarSub);
+  mostrarSub();
   el.querySelector(".remover").addEventListener("click", () => { el.remove(); salvarLocal(); });
   el.addEventListener("input", salvarLocal);
   $("materiais").appendChild(el);
@@ -191,7 +229,20 @@ function lerFormularioMateriais() {
   });
 }
 
-function salvarLocal() { localStorage.setItem(CHAVE, JSON.stringify(lerFormularioMateriais())); }
+function salvarLocal() {
+  localStorage.setItem(CHAVE, JSON.stringify(lerFormularioMateriais()));
+  atualizarAdicoes();
+}
+
+// lista de adições do cálculo do teor ótimo: aglomerantes que não são cimento
+function atualizarAdicoes() {
+  const sel = $("otMaterial"), antes = sel.value;
+  const nomes = lerFormularioMateriais().filter(m => m.eh_aglomerante && m.conta_na_nbr !== "false" && !/cimento|^\s*cp\b/i.test(m.nome)).map(m => m.nome);
+  sel.replaceChildren(...(nomes.length ? nomes : [""]).map(n => el("option", { value: n }, n || "Cadastre uma adição aglomerante")));
+  if (nomes.includes(antes)) sel.value = antes; else sugerirTeorMaximo();
+}
+// limite inicial da busca; a pessoa pode mudar
+function sugerirTeorMaximo() { $("otMax").value = /s[ií]lica/i.test($("otMaterial").value) ? 10 : 30; }
 
 function carregarMateriais(lista) {
   $("materiais").replaceChildren();
@@ -241,6 +292,11 @@ function montarRequisicao() {
     req.norma = { classe_agressividade: $("classe").value, tipo_concreto: $("tipo").value, ajustar_consumo: $("ajustar").checked };
     if (num($("fck").value)) req.norma.fck_mpa = num($("fck").value);
   }
+  if ($("aplicacao").value === "bombeavel") req.bombeamento = { diametro_tubo_mm: num($("tubo").value), tipo_agregado: $("agregado").value };
+  req.substituicoes = lerFormularioMateriais().filter(m => m.eh_aglomerante && m.sub_base).map(m => {
+    if (num(m.sub_teor) === undefined) throw new Error(`${m.nome}: informe o teor de substituição.`);
+    return { material: m.nome || "Material", base: m.sub_base, teor_pct: num(m.sub_teor) };
+  });
   return req;
 }
 
@@ -277,6 +333,10 @@ function tabela(cabecalho, linhas) {
     el("tbody", {}, ...linhas.map(l => el("tr", {}, ...l.map(c => c instanceof Node ? el("td", {}, c) : el("td", {}, c))))));
 }
 
+const SITUACAO = { ok: "OK", atencao: "Ressalva", fora: "Não atende" };
+const situacao = (s) => s ? el("span", { class: s === "fora" ? "falha" : s }, SITUACAO[s]) : "—";
+const simNao = (v) => v === null ? "—" : el("span", { class: v ? "ok" : "falha" }, v ? "OK" : "Não");
+
 function painel(titulo) {
   const s = $("resultado"); s.classList.remove("oculto"); s.replaceChildren(el("h2", {}, titulo));
   if (grafico) { grafico.destroy(); grafico = null; }
@@ -294,7 +354,9 @@ function mostrarTraco(d) {
     ...[["Aglomerante NBR (kg/m³)", fmt(d.consumo_aglomerante_nbr_kg_m3)], ["Aglomerante a/ag (kg/m³)", fmt(d.consumo_aglomerante_kg_m3)],
         ["Água (kg/m³)", fmt(d.agua_kg_m3)], ["a/ag NBR", fmt(d.relacao_agua_aglomerante_nbr, 3)], ["Aditivo (kg/m³)", fmt(d.aditivo_kg_m3, 2)],
         ["Massa esp. fresco (kg/m³)", fmt(d.massa_especifica_fresco_kg_m3, 0)], ["R² do ajuste", fmt(d.ajuste.r2, 4)],
-        ["Desvio máx. (p.p.)", fmt(d.ajuste.desvio_maximo_pp, 2)]]
+        ["Desvio máx. (p.p.)", fmt(d.ajuste.desvio_maximo_pp, 2)],
+        ["IPS, entre finos (µm)", fmt(d.reologia.ips_um, 3)], ["MPT, entre agregados (µm)", fmt(d.reologia.mpt_um)],
+        ["Finos < 0,125 mm (kg/m³)", fmt(d.reologia.finos_lt_125um_kg_m3)]]
       .map(([t, v]) => el("div", { class: "kpi" }, el("b", {}, v), el("span", {}, t))));
   s.append(kpis);
   const cc = d.consumo_aglomerante_comparacao;
@@ -309,6 +371,17 @@ function mostrarTraco(d) {
     [...d.materiais.map(m => [m.nome, fmt(m.fracao_volume_solidos_pct, 2), fmt(m.consumo_kg_m3), fmt(m.traco_unitario, 3)]),
      ["Água", "—", fmt(d.agua_kg_m3), fmt(d.agua_kg_m3 / d.consumo_aglomerante_kg_m3, 3)],
      ["Aditivo", "—", fmt(d.aditivo_kg_m3, 2), fmt(d.aditivo_kg_m3 / d.consumo_aglomerante_kg_m3, 4)]]));
+  if (d.teores_adicoes.length > 1) {
+    s.append(el("h3", {}, "Composição do aglomerante"));
+    s.append(tabela(["Aglomerante", "% em massa", "% em volume"], d.teores_adicoes.map(t => [t.material, fmt(t.massa_pct), fmt(t.volume_pct)])));
+  }
+  if (d.bombeamento) {
+    const b = d.bombeamento;
+    s.append(el("h3", {}, "Bombeamento: ", el("span", { class: b.situacao === "fora" ? "falha" : b.situacao }, b.resumo)));
+    s.append(el("div", { class: "rolagem" }, tabela(["Recomendação", "Faixa", "Traço", "Situação", "O que fazer", "Fonte"],
+      b.itens.map(i => [i.requisito, i.recomendado, String(i.valor).replace(".", ","), situacao(i.situacao), i.dica || "—", i.fonte]))));
+    s.append(el("p", { class: "dica" }, "IPS e MPT não têm limite publicado para bombear concreto de cimento Portland: use-os para comparar traços. Quanto maiores, mais fluida tende a ser a mistura."));
+  }
   if (d.nbr12655) {
     const n = d.nbr12655;
     s.append(el("h3", {}, `NBR 12655 — classe ${n.classe_agressividade} (${n.tipo_concreto}): `,
@@ -341,11 +414,11 @@ function mostrarVarredura(d) {
   const s = painel("Varredura de q");
   s.append(el("p", {}, ...d.observacoes.flatMap(o => [o, el("br")])));
   const nomes = Object.keys(d.resultados[0].materiais);
-  s.append(tabela(["q", "R²", "Desvio máx.", "Aglom. empacot.", "Aglom. usado", "Critério", "Aglomerante a/ag", "Água", "Pasta (L/m³)", "Finos < 125 µm (%)", "NBR", ...nomes],
+  s.append(el("div", { class: "rolagem" }, tabela(["q", "R²", "Desvio máx.", "Aglom. empacot.", "Aglom. usado", "Critério", "Aglomerante a/ag", "Água", "Pasta (L/m³)", "Finos < 125 µm (%)", "Finos (kg/m³)", "IPS (µm)", "MPT (µm)", "Bombeamento", "NBR", ...nomes],
     d.resultados.map(r => [fmt(r.q, 3), fmt(r.r2, 4), fmt(r.desvio_maximo_pp, 2), fmt(r.consumo_empacotamento_kg_m3), fmt(r.consumo_aglomerante_nbr_kg_m3), r.criterio_consumo === "norma" ? "Norma" : "Empacot.", fmt(r.consumo_aglomerante_kg_m3),
       fmt(r.agua_kg_m3), fmt(r.volume_pasta_l_m3), fmt(r.fracao_finos_lt_125um_pct, 2),
-      r.atende_nbr12655 === null ? "—" : el("span", { class: r.atende_nbr12655 ? "ok" : "falha" }, r.atende_nbr12655 ? "OK" : "Não"),
-      ...nomes.map(n => fmt(r.materiais[n]))])));
+      fmt(r.finos_lt_125um_kg_m3), fmt(r.ips_um, 3), fmt(r.mpt_um), situacao(r.situacao_bombeamento), simNao(r.atende_nbr12655),
+      ...nomes.map(n => fmt(r.materiais[n]))]))));
   s.append(listaAvisos(d.avisos));
   const box = el("div", { class: "graf" }, el("canvas")); s.append(box);
   grafico = new Chart(box.firstChild, {
@@ -357,6 +430,35 @@ function mostrarVarredura(d) {
     options: { maintainAspectRatio: false, scales: { x: { title: { display: true, text: "q" } },
       y: { title: { display: true, text: "kg/m³" } }, y2: { position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "R²" } } } },
   });
+}
+
+function mostrarOtimo(d) {
+  const s = painel("Teor ótimo de substituição do cimento");
+  s.append(el("div", { class: "conclusao" }, ...d.observacoes.flatMap(o => [o, el("br")])));
+  const nomes = Object.keys(d.resultados[0].materiais);
+  const t = tabela([`Teor (% em ${d.base})`, "Índice", "R²", "Desvio RMS (p.p.)", "IPS (µm)", "MPT (µm)", "Aglomerante", "Água", "Finos (kg/m³)", "Bombeamento", "NBR", ...nomes],
+    d.resultados.map(r => [fmt(r.teor_pct), fmt(r.indice, 3), fmt(r.r2, 4), fmt(r.desvio_rms_pp, 2), fmt(r.ips_um, 3), fmt(r.mpt_um),
+      fmt(r.consumo_aglomerante_nbr_kg_m3), fmt(r.agua_kg_m3), fmt(r.finos_lt_125um_kg_m3), situacao(r.situacao_bombeamento), simNao(r.atende_nbr12655),
+      ...nomes.map(n => fmt(r.materiais[n]))]));
+  t.tBodies[0].rows[d.resultados.findIndex(r => r.teor_pct === d.teor_otimo_pct)].className = "otimo";
+  const box = el("div", { class: "graf" }, el("canvas")); s.append(box);
+  // cada critério em % do seu melhor valor, para caberem no mesmo eixo
+  const melhorDesvio = Math.min(...d.resultados.map(r => r.desvio_rms_pp));
+  const maior = (k) => Math.max(...d.resultados.map(r => r[k] ?? 0));
+  const serie = (label, cor, f, extra = {}) => ({ label, data: d.resultados.map(r => ({ x: r.teor_pct, y: f(r) })), borderColor: cor, backgroundColor: cor, borderWidth: 2, pointRadius: 0, ...extra });
+  grafico = new Chart(box.firstChild, {
+    type: "line",
+    data: { datasets: [
+      serie("Índice", "#2a5bd7", r => r.indice * 100, { borderWidth: 3, pointRadius: d.resultados.map(r => r.teor_pct === d.teor_otimo_pct ? 6 : 0) }),
+      serie("Empacotamento", "#c2410c", r => melhorDesvio / r.desvio_rms_pp * 100, { borderDash: [6, 4] }),
+      serie("MPT", "#1d7a46", r => (r.mpt_um ?? 0) / maior("mpt_um") * 100, { borderDash: [6, 4] }),
+      serie("IPS", "#7c3aed", r => (r.ips_um ?? 0) / maior("ips_um") * 100, { borderDash: [2, 3] }),
+    ] },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      scales: { x: { type: "linear", title: { display: true, text: `Teor de ${d.material} (% em ${d.base})` } },
+                y: { min: 0, max: 105, title: { display: true, text: "% do melhor valor" }, ticks: { callback: v => v > 100 ? "" : v } } } },
+  });
+  s.append(el("h3", {}, "Teores testados"), el("div", { class: "rolagem" }, t), listaAvisos(d.avisos));
 }
 
 function mostrarSensibilidade(d) {
@@ -379,6 +481,8 @@ function exportarCsv(d) {
   L.push(["Água", "", d.agua_kg_m3, ""], ["Aditivo", "", d.aditivo_kg_m3, ""], []);
   L.push(["q", d.parametros.q], ["Dmin (µm)", d.parametros.dmin_um], ["Dmax (µm)", d.parametros.dmax_um],
     ["a/ag", d.parametros.relacao_agua_aglomerante], ["a/ag NBR", d.relacao_agua_aglomerante_nbr], ["R²", d.ajuste.r2],
+    ["IPS (µm)", d.reologia.ips_um], ["MPT (µm)", d.reologia.mpt_um], ["Finos < 0,125 mm (kg/m³)", d.reologia.finos_lt_125um_kg_m3],
+    ...(d.bombeamento ? [["Bombeamento", d.bombeamento.resumo]] : []),
     ["Aglomerante pelo empacotamento (kg/m³)", d.consumo_aglomerante_comparacao.empacotamento_kg_m3],
     ["Aglomerante mínimo NBR 12655 (kg/m³)", d.consumo_aglomerante_comparacao.minimo_norma_kg_m3 ?? "não verificado"],
     ["Critério usado no traço", d.consumo_aglomerante_comparacao.usado === "norma" ? "Mínimo da norma" : "Empacotamento"], []);
@@ -413,6 +517,17 @@ $("btnSens").addEventListener("click", () => executar(this, async () => {
   const req = { ...montarRequisicao(), fator_fino: num($("ffino").value), fator_grosso: num($("fgrosso").value) };
   mostrarSensibilidade(await chamar("traco/sensibilidade", req));
 }));
+
+$("btnOtimo").addEventListener("click", () => executar(this, async () => {
+  if (!$("otMaterial").value) throw new Error("Cadastre uma adição marcada como aglomerante (sílica ativa, metacaulim, cinza volante ou escória).");
+  const req = { ...montarRequisicao(), material: $("otMaterial").value, base: $("otBase").value,
+    teor_min_pct: num($("otMin").value) ?? 0, teor_max_pct: num($("otMax").value), passo_pct: num($("otPasso").value),
+    pesos: { empacotamento: num($("otPE").value) ?? 0, ips: num($("otPI").value) ?? 0, mpt: num($("otPM").value) ?? 0 } };
+  mostrarOtimo(await chamar("traco/substituicao-otima", req));
+}));
+$("otMaterial").addEventListener("change", sugerirTeorMaximo);
+$("aplicacao").addEventListener("change", () =>
+  document.querySelectorAll("[data-bomb]").forEach(e => e.classList.toggle("oculto", !$("aplicacao").value)));
 
 (async () => {
   try { curvasTipicas = await (await fetch("curvas-tipicas")).json(); } catch { curvasTipicas = {}; }

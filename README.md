@@ -77,6 +77,8 @@ Testes: `pytest -q`
 | POST | `/curva-alvo` | gera só a curva teórica (q, dmin_um, dmax_um, n_pontos) |
 | POST | `/traco` | otimiza o empacotamento e devolve o traço por m³ |
 | POST | `/traco/varredura-q` | recalcula o traço para uma faixa de q |
+| POST | `/traco/sensibilidade` | testa o efeito dos finos sem ensaio |
+| POST | `/traco/substituicao-otima` | procura o teor ótimo de uma adição no lugar do cimento |
 | GET | `/curvas-tipicas` | lista as curvas típicas de finos |
 
 ### Exemplo — `/traco`
@@ -208,6 +210,58 @@ A API confere o traço contra a Tabela 2 da NBR 12655 (consulte em `GET /nbr1265
 - A relação a/ag e o fck não são ajustados automaticamente; a API só avisa quando não atendem.
 - A resposta traz `consumo_aglomerante_nbr_kg_m3`, `relacao_agua_aglomerante_nbr` e o bloco `nbr12655` item a item.
 - Os valores ficam em `app/norma.py`. Confira com a edição da norma que você usa.
+
+## Concreto bombeável — campo `bombeamento`
+
+Opcional em `/traco`, `/traco/varredura-q` e `/traco/substituicao-otima`:
+
+```json
+"bombeamento": {"diametro_tubo_mm": 125, "tipo_agregado": "britado"}
+```
+
+| Item | Recomendado | Fonte |
+|---|---|---|
+| Módulo q | 0,21 a 0,26 (ressalva até 0,30) | Ramal Jr. et al., Cerâmica 48(308), 2002; Vanderlei (2004) |
+| Finos < 0,125 mm | Dmax 32: 375 kg/m³; Dmax 16: 425 (brita) ou 400 (seixo); interpola | Sika Concrete Handbook, Tab. 4.1.1 e 4.2.1 |
+| Argamassa fina (finos + água + aditivo) | 280 a 320 L/m³ (acima disso, ressalva) | Sika Concrete Handbook, Tab. 4.2.1 |
+| Dmax × tubo | tubo ≥ 4 × Dmax; ressalva até 1/3 do tubo (brita) ou 2/5 (seixo) | NBR 14931:2004, 9.4; ACI 304.2R-96, 4.2.1 |
+| Areia | 15 a 30 % < 0,30 mm e 5 a 10 % < 0,15 mm | ACI 304.2R-96, 4.2.2 |
+
+A faixa de q vem de concretos **refratários**; confirme no seu concreto. A API confere e aponta o que
+ajustar, mas não muda o traço. Na varredura, `q_recomendado_bombeavel` é o q com menos ressalvas.
+Os limites ficam em `app/bombeamento.py`.
+
+## IPS e MPT — bloco `reologia`
+
+    IPS = 2/VSA  · [1/Vs  − 1/(1 − Pof)]     distância média entre as partículas finas (µm)
+    MPT = 2/VSAg · [1/Vsg − 1/(1 − Pofg)]    espessura média de pasta entre os agregados (µm)
+
+- Corte entre finos e grossos: 125 µm.
+- `Pof` e `Pofg`: porosidade de Westman & Hugill modificada por Funk & Dinger, em classes ⁴√2.
+- `Vs` = finos / (finos + água + aditivo); `Vsg` = grossos / (sólidos + água + aditivo), sem o ar.
+- `VSA` é geométrica (esferas, pela granulometria), não BET. Use os valores para **comparar traços
+  calculados aqui**. Não há limite publicado de IPS/MPT para bombear concreto de cimento Portland.
+
+## Adições no lugar do cimento — campo `substituicoes`
+
+- **Fração livre** (padrão): o otimizador escolhe o volume de cada adição.
+- **Teor fixo:** em massa ou em volume, sobre o total de aglomerantes (cimento + adições, sem fíler).
+  Os limites `fracao_min_pct`/`fracao_max_pct` dessa adição são ignorados.
+
+```json
+"substituicoes": [{"material": "Sílica ativa", "base": "massa", "teor_pct": 8}]
+```
+
+**Teor ótimo — `POST /traco/substituicao-otima`** (exemplo em `exemplos/substituicao_otima.json`).
+Recalcula o traço para cada teor, com a/ag constante, e escolhe o de maior índice:
+
+    índice = p_emp · (menor desvio RMS / desvio RMS) + p_ips · (IPS / maior IPS) + p_mpt · (MPT / maior MPT)
+
+O índice e os pesos padrão (0,6 / 0,1 / 0,3) são critérios **deste projeto**, não de norma. O IPS pesa
+pouco porque cai sempre que entra um material mais fino que o cimento, e só se liga à viscosidade em
+condições específicas (Ortega et al., Cerâmica 45(295), 1999). A resposta mostra também o ótimo de cada
+critério sozinho. Teores que não atendem ao bombeamento ou à NBR 12655 não concorrem, se houver outros.
+Resistência e atividade pozolânica não entram na conta.
 
 ## Limitações / próximos passos
 

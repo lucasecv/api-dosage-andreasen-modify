@@ -219,3 +219,126 @@ def test_usa_o_maior_consumo_e_mostra_os_dois():
     assert c2["usado"] == "empacotamento"
     assert c2["empacotamento_kg_m3"] > c2["minimo_norma_kg_m3"]
     assert abs(d2["consumo_aglomerante_nbr_kg_m3"] - c2["empacotamento_kg_m3"]) < 0.2
+
+
+# ----------------------------------------------------------------- IPS/MPT e bombeamento
+from app import bombeamento as bomb
+from app import reologia
+from app.esquemas import Material
+
+
+def test_porosidade_westman_hugill():
+    # uma só classe: perto da porosidade de esferas iguais
+    assert abs(reologia.porosidade_westman_hugill([1.0]) - 0.40 * (1 - 1 / reologia.ALFA)) < 1e-12
+    # distribuição ideal (Andreasen infinita com q = 0,37): porosidade quase nula
+    r = reologia.RAZAO_CLASSES ** -0.37
+    x = (1 - r) * r ** np.arange(400)
+    assert reologia.porosidade_westman_hugill(x) < 1e-6
+
+
+def test_ips_mpt_confere_com_a_equacao():
+    # dois materiais quase monodispersos: 10 µm e 1000 µm
+    a = Material(nome="fino", massa_especifica=3000, tamanhos_um=[9.9, 10.1], passante_pct=[0, 100])
+    b = Material(nome="grosso", massa_especifica=2700, tamanhos_um=[990, 1010], passante_pct=[0, 100])
+    r = reologia.ips_mpt([a, b], [0.15, 0.60], 0.25)
+    por = reologia.porosidade_westman_hugill([1.0])
+    ips = 2 / (6 / 10) * (0.40 / 0.15 - 1 / (1 - por))
+    mpt = 2 / (6 / 1000) * (1 / 0.60 - 1 / (1 - por))
+    assert abs(r["ips_um"] / ips - 1) < 0.1  # o diâmetro médio da classe ⁴√2 difere até ~9 %
+    assert abs(r["mpt_um"] / mpt - 1) < 0.1
+
+
+def _bombeavel(**extra):
+    req = json.loads(json.dumps(EXEMPLO))
+    req["bombeamento"] = {"diametro_tubo_mm": 125, "tipo_agregado": "britado", **extra}
+    return req
+
+
+def _item(d, texto):
+    return next(i for i in d["bombeamento"]["itens"] if texto in i["requisito"])
+
+
+def test_bombeamento_so_quando_pedido():
+    d = cliente.post("/traco", json=EXEMPLO).json()
+    assert d["bombeamento"] is None
+    assert d["reologia"]["ips_um"] > 0 and d["reologia"]["mpt_um"] > 0
+
+
+def test_bombeamento_dmax_contra_tubo():
+    # Dmax 19 mm: tubo 125 atende a NBR (1/4), tubo 60 só o ACI (1/3), tubo 50 nenhum
+    for tubo, esperado in ((125, "ok"), (60, "atencao"), (50, "fora")):
+        d = cliente.post("/traco", json=_bombeavel(diametro_tubo_mm=tubo)).json()
+        i = _item(d, "Dmax do agregado")
+        assert i["valor"] == 19 and i["situacao"] == esperado
+    assert d["bombeamento"]["situacao"] == "fora"
+
+
+def test_bombeamento_q_e_finos():
+    req = _bombeavel()
+    req["curva"]["q"] = 0.34
+    d = cliente.post("/traco", json=req).json()
+    assert _item(d, "Módulo q")["situacao"] == "fora"
+    assert _item(d, "Finos <")["situacao"] == "fora"
+
+
+def test_varredura_recomenda_q_bombeavel():
+    d = cliente.post("/traco/varredura-q", json={**_bombeavel(), "q_min": 0.21, "q_max": 0.35, "passo": 0.02}).json()
+    sit = {r["q"]: r["situacao_bombeamento"] for r in d["resultados"]}
+    assert sit[d["q_recomendado_bombeavel"]] != "fora"
+    assert sit[0.35] == "fora"
+    assert 0.21 <= d["q_recomendado_bombeavel"] <= 0.26
+
+
+# ----------------------------------------------------------------- substituição do cimento
+def _teor(d, nome="Sílica ativa"):
+    return next(t for t in d["teores_adicoes"] if t["material"] == nome)
+
+
+def test_substituicao_fixa_massa_e_volume():
+    for base, chave in (("massa", "massa_pct"), ("volume", "volume_pct")):
+        req = _com_norma("IV")
+        req["curva"]["q"] = 0.34  # força também o ajuste do consumo mínimo
+        req["substituicoes"] = [{"material": "Sílica ativa", "base": base, "teor_pct": 8}]
+        r = cliente.post("/traco", json=req)
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert abs(_teor(d)[chave] - 8) < 0.02
+        assert abs(d["consumo_aglomerante_nbr_kg_m3"] - 360) < 2
+        assert abs(sum(d["volumes_m3"].values()) - 1) < 1e-3
+
+
+def test_teor_fixo_ignora_limites_da_adicao():
+    req = json.loads(json.dumps(EXEMPLO))  # sílica com fracao_max_pct = 3
+    req["substituicoes"] = [{"material": "Sílica ativa", "teor_pct": 25}]
+    d = cliente.post("/traco", json=req).json()
+    assert abs(_teor(d)["massa_pct"] - 25) < 0.02
+    assert next(m for m in d["materiais"] if m["nome"] == "Sílica ativa")["fracao_volume_solidos_pct"] > 3
+
+
+def test_substituicao_invalida():
+    for subs in ([{"material": "Areia fina", "teor_pct": 10}],
+                 [{"material": "Não existe", "teor_pct": 10}],
+                 [{"material": "Sílica ativa", "teor_pct": 10}, {"material": "Cimento CP V-ARI", "teor_pct": 90}]):
+        assert cliente.post("/traco", json={**EXEMPLO, "substituicoes": subs}).status_code == 422
+
+
+def test_substituicao_otima():
+    req = {**_bombeavel(), "material": "Sílica ativa", "teor_max_pct": 15}
+    r = cliente.post("/traco/substituicao-otima", json=req)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert [i["teor_pct"] for i in d["resultados"]] == list(range(16))
+    assert all(abs(i["teor_massa_pct"] - i["teor_pct"]) < 0.02 for i in d["resultados"])
+    otimo = next(i for i in d["resultados"] if i["teor_pct"] == d["teor_otimo_pct"])
+    assert otimo["indice"] == max(i["indice"] for i in d["resultados"] if i["situacao_bombeamento"] != "fora")
+    assert d["faixa_otima_pct"][0] <= d["teor_otimo_pct"] <= d["faixa_otima_pct"][1]
+
+
+def test_substituicao_otima_com_um_so_peso():
+    base = {**EXEMPLO, "material": "Sílica ativa", "teor_max_pct": 15}
+    for criterio in ("empacotamento", "ips", "mpt"):
+        pesos = {"empacotamento": 0, "ips": 0, "mpt": 0, criterio: 1}
+        d = cliente.post("/traco/substituicao-otima", json={**base, "pesos": pesos}).json()
+        assert d["teor_otimo_pct"] == d["otimos_por_criterio"][criterio]
+    zero = {"empacotamento": 0, "ips": 0, "mpt": 0}
+    assert cliente.post("/traco/substituicao-otima", json={**base, "pesos": zero}).status_code == 422
