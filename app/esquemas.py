@@ -276,47 +276,20 @@ class RespostaVarreduraQ(BaseModel):
     avisos: list[str] = []
 
 
-class PesosOtimo(BaseModel):
-    """
-    O IPS pesa pouco por padrão: ele cai sempre que entra um material mais fino que o
-    cimento e só se liga à viscosidade em condições específicas (Ortega et al.,
-    Cerâmica 45(295), 1999).
-    """
-
-    empacotamento: float = Field(0.6, ge=0)
-    ips: float = Field(0.1, ge=0)
-    mpt: float = Field(0.3, ge=0)
-
-    @model_validator(mode="after")
-    def _validar(self):
-        if self.empacotamento + self.ips + self.mpt <= 0:
-            raise ValueError("Ao menos um peso deve ser maior que zero.")
-        return self
-
-
 class RequisicaoSubstituicaoOtima(RequisicaoTraco):
     material: str = Field(..., description="Adição cujo teor será otimizado")
     base: Literal["massa", "volume"] = "massa"
     teor_min_pct: float = Field(0, ge=0, lt=100)
     teor_max_pct: float = Field(30, gt=0, lt=100, description="Limite da busca; use o limite técnico da adição")
     passo_pct: float = Field(1, gt=0, le=20)
-    criterio: Literal["empacotamento", "pesos"] = Field(
-        "empacotamento",
-        description="empacotamento: menor desvio em relação à curva, com MPT e IPS só no desempate. "
-        "pesos: maior índice ponderado",
-    )
-    pesos: PesosOtimo = Field(PesosOtimo(), description="Só usados com criterio = 'pesos'")
 
 
 class ItemSubstituicaoOtima(BaseModel):
     teor_pct: float
     teor_massa_pct: float
     teor_volume_pct: float
-    indice: float = Field(..., description="0 a 1; maior é melhor")
     r2: float
     desvio_rms_pp: float
-    ips_um: Optional[float]
-    mpt_um: Optional[float]
     consumo_aglomerante_nbr_kg_m3: float
     agua_kg_m3: float
     finos_lt_125um_kg_m3: float
@@ -328,11 +301,8 @@ class ItemSubstituicaoOtima(BaseModel):
 class RespostaSubstituicaoOtima(BaseModel):
     material: str
     base: str
-    criterio: str
-    pesos: dict = Field(..., description="Pesos normalizados (somam 1)")
     teor_otimo_pct: float
     faixa_otima_pct: list[float] = Field(..., description="Teores vizinhos com resultado praticamente igual")
-    otimos_por_criterio: dict = Field(..., description="Teor ótimo olhando cada critério sozinho")
     resultados: list[ItemSubstituicaoOtima]
     observacoes: list[str]
     avisos: list[str] = []

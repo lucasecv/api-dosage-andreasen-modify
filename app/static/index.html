@@ -130,12 +130,8 @@
       <label>Teor mínimo (%)<input id="otMin" type="number" step="any" value="0"><small class="lim" data-lim="otMin"></small></label>
       <label>Teor máximo (%)<input id="otMax" type="number" step="any" value="30"><small class="lim" data-lim="otMax"></small></label>
       <label>Passo (%)<input id="otPasso" type="number" step="any" value="1"><small class="lim" data-lim="otPasso"></small></label>
-      <label>Critério<select id="otCriterio"><option value="empacotamento">Empacotamento primeiro</option><option value="pesos">Pesos</option></select></label>
-      <label data-peso class="oculto">Peso do empacotamento<input id="otPE" type="number" step="0.1" min="0" value="0.6"><small class="lim" data-lim="otPE"></small></label>
-      <label data-peso class="oculto">Peso do MPT<input id="otPM" type="number" step="0.1" min="0" value="0.3"><small class="lim" data-lim="otPM"></small></label>
-      <label data-peso class="oculto">Peso do IPS<input id="otPI" type="number" step="0.1" min="0" value="0.1"><small class="lim" data-lim="otPI"></small></label>
     </div>
-    <p class="dica">Mostra a comparação de todos os teores. Para usar o ótimo direto no traço, escolha "Teor ótimo (calculado)" na adição. O teor é a parte da adição no total de aglomerantes. O teor máximo é o limite da busca: use o limite técnico da adição (a sílica ativa costuma ficar até cerca de 10 %).</p>
+    <p class="dica">Compara todos os teores e aponta o de melhor ajuste à curva. O IPS e o MPT aparecem no resultado do traço. Para usar o ótimo direto no traço, escolha "Teor ótimo (calculado)" na adição. O teor é a parte da adição no total de aglomerantes. O teor máximo é o limite da busca: use o limite técnico da adição (a sílica ativa costuma ficar até cerca de 10 %).</p>
     <div class="acoes"><button id="btnOtimo">Calcular teor ótimo</button></div>
   </section>
 
@@ -365,7 +361,6 @@ const LIMITES = {
   otMin: { texto: "Mínimo 0", min: 0, max: 99.9 },
   otMax: { texto: "Maior que o mínimo e menor que 100", min: 0.001, max: 99.9 },
   otPasso: { texto: "0,1 a 20. Até 61 teores", min: 0.1, max: 20 },
-  otPE: { texto: "0 ou mais", min: 0 }, otPM: { texto: "0 ou mais", min: 0 }, otPI: { texto: "0 ou mais", min: 0 },
   massa_especifica: { texto: "Se for g/cm³, × 1000", min: 1, rec: [1000, 8000] },
   fracao_min_pct: { texto: "Vazio = 0", min: 0, max: 100 },
   fracao_max_pct: { texto: "Vazio = 100", min: 0, max: 100 },
@@ -573,28 +568,19 @@ function mostrarOtimo(d) {
   const s = painel("Teor ótimo de substituição do cimento");
   s.append(el("div", { class: "conclusao" }, ...d.observacoes.flatMap(o => [o, el("br")])));
   const nomes = Object.keys(d.resultados[0].materiais);
-  const t = tabela([`Teor (% em ${d.base})`, "Índice", "R²", "Desvio RMS (p.p.)", "IPS (µm)", "MPT (µm)", "Aglomerante", "Água", "Finos (kg/m³)", "Bombeamento", "NBR", ...nomes],
-    d.resultados.map(r => [fmt(r.teor_pct), fmt(r.indice, 3), fmt(r.r2, 4), fmt(r.desvio_rms_pp, 2), fmt(r.ips_um, 3), fmt(r.mpt_um),
+  const t = tabela([`Teor (% em ${d.base})`, "R²", "Desvio RMS (p.p.)", "Aglomerante", "Água", "Finos (kg/m³)", "Bombeamento", "NBR", ...nomes],
+    d.resultados.map(r => [fmt(r.teor_pct), fmt(r.r2, 4), fmt(r.desvio_rms_pp, 2),
       fmt(r.consumo_aglomerante_nbr_kg_m3), fmt(r.agua_kg_m3), fmt(r.finos_lt_125um_kg_m3), situacao(r.situacao_bombeamento), simNao(r.atende_nbr12655),
       ...nomes.map(n => fmt(r.materiais[n]))]));
   t.tBodies[0].rows[d.resultados.findIndex(r => r.teor_pct === d.teor_otimo_pct)].className = "otimo";
   const box = el("div", { class: "graf" }, el("canvas")); s.append(box);
-  // cada critério em % do seu melhor valor, para caberem no mesmo eixo
-  const melhorDesvio = Math.min(...d.resultados.map(r => r.desvio_rms_pp));
-  const maior = (k) => Math.max(...d.resultados.map(r => r[k] ?? 0));
-  const destaque = { borderWidth: 3, pointRadius: d.resultados.map(r => r.teor_pct === d.teor_otimo_pct ? 6 : 0) };
-  const serie = (label, cor, f, extra = {}) => ({ label, data: d.resultados.map(r => ({ x: r.teor_pct, y: f(r) })), borderColor: cor, backgroundColor: cor, borderWidth: 2, pointRadius: 0, ...extra });
   grafico = new Chart(box.firstChild, {
     type: "line",
-    data: { datasets: [
-      ...(d.criterio === "pesos" ? [serie("Índice", "#2a5bd7", r => r.indice * 100, destaque)] : []),
-      serie("Empacotamento", "#c2410c", r => melhorDesvio / r.desvio_rms_pp * 100, d.criterio === "pesos" ? { borderDash: [6, 4] } : destaque),
-      serie("MPT", "#1d7a46", r => (r.mpt_um ?? 0) / maior("mpt_um") * 100, { borderDash: [6, 4] }),
-      serie("IPS", "#7c3aed", r => (r.ips_um ?? 0) / maior("ips_um") * 100, { borderDash: [2, 3] }),
-    ] },
+    data: { datasets: [{ label: "Desvio RMS (menor é melhor)", data: d.resultados.map(r => ({ x: r.teor_pct, y: r.desvio_rms_pp })),
+      borderColor: "#c2410c", backgroundColor: "#c2410c", borderWidth: 3, pointRadius: d.resultados.map(r => r.teor_pct === d.teor_otimo_pct ? 6 : 0) }] },
     options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
       scales: { x: { type: "linear", title: { display: true, text: `Teor de ${d.material} (% em ${d.base})` } },
-                y: { min: 0, max: 105, title: { display: true, text: "% do melhor valor" }, ticks: { callback: v => v > 100 ? "" : v } } } },
+                y: { beginAtZero: true, title: { display: true, text: "Desvio em relação à curva (p.p.)" } } } },
   });
   s.append(el("h3", {}, "Teores testados"), el("div", { class: "rolagem" }, t), listaAvisos(d.avisos));
 }
@@ -659,13 +645,10 @@ $("btnSens").addEventListener("click", () => executar(this, async () => {
 $("btnOtimo").addEventListener("click", () => executar(this, async () => {
   if (!$("otMaterial").value) throw new Error("Cadastre uma adição marcada como aglomerante (sílica ativa, metacaulim, cinza volante ou escória).");
   const req = { ...montarRequisicao(), material: $("otMaterial").value, base: $("otBase").value,
-    teor_min_pct: num($("otMin").value) ?? 0, teor_max_pct: num($("otMax").value), passo_pct: num($("otPasso").value), criterio: $("otCriterio").value,
-    pesos: { empacotamento: num($("otPE").value) ?? 0, ips: num($("otPI").value) ?? 0, mpt: num($("otPM").value) ?? 0 } };
+    teor_min_pct: num($("otMin").value) ?? 0, teor_max_pct: num($("otMax").value), passo_pct: num($("otPasso").value) };
   mostrarOtimo(await chamar("traco/substituicao-otima", req));
 }));
 $("otMaterial").addEventListener("change", sugerirTeorMaximo);
-$("otCriterio").addEventListener("change", () =>
-  document.querySelectorAll("[data-peso]").forEach(e => e.classList.toggle("oculto", $("otCriterio").value !== "pesos")));
 $("aplicacao").addEventListener("change", () =>
   document.querySelectorAll("[data-bomb]").forEach(e => e.classList.toggle("oculto", !$("aplicacao").value)));
 

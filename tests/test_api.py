@@ -332,19 +332,21 @@ def test_substituicao_otima():
     otimo = next(i for i in d["resultados"] if i["teor_pct"] == d["teor_otimo_pct"])
     aptos = [i for i in d["resultados"] if i["situacao_bombeamento"] != "fora"]
     menor = min(i["desvio_rms_pp"] for i in aptos)
-    empatados = [i for i in aptos if i["desvio_rms_pp"] <= menor * 1.005]
-    assert otimo["mpt_um"] == max(i["mpt_um"] for i in empatados)
+    assert otimo["desvio_rms_pp"] == menor
     assert d["faixa_otima_pct"][0] <= d["teor_otimo_pct"] <= d["faixa_otima_pct"][1]
 
 
-def test_substituicao_otima_com_um_so_peso():
-    base = {**EXEMPLO, "material": "Sílica ativa", "teor_max_pct": 15}
-    for criterio in ("empacotamento", "ips", "mpt"):
-        pesos = {"empacotamento": 0, "ips": 0, "mpt": 0, criterio: 1}
-        d = cliente.post("/traco/substituicao-otima", json={**base, "criterio": "pesos", "pesos": pesos}).json()
-        assert d["teor_otimo_pct"] == d["otimos_por_criterio"][criterio]
-    zero = {"empacotamento": 0, "ips": 0, "mpt": 0}
-    assert cliente.post("/traco/substituicao-otima", json={**base, "pesos": zero}).status_code == 422
+def test_teor_otimo_so_pelo_empacotamento():
+    # a relação a/ag muda o IPS e o MPT, mas não o teor de melhor ajuste à curva
+    otimos = []
+    for a_ag in (0.45, 0.16):
+        req = _exemplo_blaine()
+        req["dosagem"]["relacao_agua_aglomerante"] = a_ag
+        d = cliente.post("/traco/substituicao-otima", json={**req, "material": "Sílica ativa", "teor_max_pct": 15}).json()
+        assert d["teor_otimo_pct"] == min(d["resultados"], key=lambda i: i["desvio_rms_pp"])["teor_pct"]
+        assert "ips_um" not in d["resultados"][0] and "mpt_um" not in d["resultados"][0]
+        otimos.append(d["teor_otimo_pct"])
+    assert otimos[0] == otimos[1]
 
 
 # ----------------------------------------------------------------- Dmin automático
