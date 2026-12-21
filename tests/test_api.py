@@ -330,7 +330,10 @@ def test_substituicao_otima():
     assert [i["teor_pct"] for i in d["resultados"]] == list(range(16))
     assert all(abs(i["teor_massa_pct"] - i["teor_pct"]) < 0.02 for i in d["resultados"])
     otimo = next(i for i in d["resultados"] if i["teor_pct"] == d["teor_otimo_pct"])
-    assert otimo["indice"] == max(i["indice"] for i in d["resultados"] if i["situacao_bombeamento"] != "fora")
+    aptos = [i for i in d["resultados"] if i["situacao_bombeamento"] != "fora"]
+    menor = min(i["desvio_rms_pp"] for i in aptos)
+    empatados = [i for i in aptos if i["desvio_rms_pp"] <= menor * 1.005]
+    assert otimo["mpt_um"] == max(i["mpt_um"] for i in empatados)
     assert d["faixa_otima_pct"][0] <= d["teor_otimo_pct"] <= d["faixa_otima_pct"][1]
 
 
@@ -338,7 +341,7 @@ def test_substituicao_otima_com_um_so_peso():
     base = {**EXEMPLO, "material": "Sílica ativa", "teor_max_pct": 15}
     for criterio in ("empacotamento", "ips", "mpt"):
         pesos = {"empacotamento": 0, "ips": 0, "mpt": 0, criterio: 1}
-        d = cliente.post("/traco/substituicao-otima", json={**base, "pesos": pesos}).json()
+        d = cliente.post("/traco/substituicao-otima", json={**base, "criterio": "pesos", "pesos": pesos}).json()
         assert d["teor_otimo_pct"] == d["otimos_por_criterio"][criterio]
     zero = {"empacotamento": 0, "ips": 0, "mpt": 0}
     assert cliente.post("/traco/substituicao-otima", json={**base, "pesos": zero}).status_code == 422
@@ -354,3 +357,60 @@ def test_dmin_automatico_ignora_cauda_estimada():
     req["curva"]["dmin_um"] = 0.02
     assert cliente.post("/traco", json=req).json()["parametros"]["dmin_um"] == 0.02
     assert cliente.post("/traco", json=EXEMPLO).json()["parametros"]["dmin_um"] == 0.05
+
+
+def test_traco_com_teor_otimo_fixado():
+    for req in (json.loads(json.dumps(EXEMPLO)), _exemplo_blaine()):  # curvas de ensaio e estimadas
+        busca = cliente.post("/traco/substituicao-otima", json={**req, "material": "Sílica ativa", "teor_max_pct": 30}).json()
+        r = cliente.post("/traco", json={**req, "substituicoes": [{"material": "Sílica ativa", "otimizar": True}]})
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d["teores_otimos"][0]["teor_pct"] == busca["teor_otimo_pct"]
+        assert abs(_teor(d)["massa_pct"] - busca["teor_otimo_pct"]) < 0.02
+        linha = next(i for i in busca["resultados"] if i["teor_pct"] == busca["teor_otimo_pct"])
+        assert d["ajuste"]["r2"] == linha["r2"]  # o traço é o mesmo da busca
+
+
+def test_teor_otimo_no_limite_avisa():
+    req = {**EXEMPLO, "substituicoes": [{"material": "Sílica ativa", "otimizar": True, "teor_max_pct": 5}]}
+    d = cliente.post("/traco", json=req).json()
+    assert d["teores_otimos"][0]["teor_pct"] == 5 and d["teores_otimos"][0]["no_limite"]
+    assert any("máximo permitido" in a for a in d["avisos"])
+    sem_teor = {**EXEMPLO, "substituicoes": [{"material": "Sílica ativa"}]}
+    assert cliente.post("/traco", json=sem_teor).status_code == 422
+
+
+# ----------------------------------------------------------------- vários aditivos
+def test_varios_aditivos():
+    req = json.loads(json.dumps(EXEMPLO))
+    req["dosagem"] = {"relacao_agua_aglomerante": 0.45, "teor_ar_pct": 2, "aditivos": [
+        {"nome": "Superplastificante", "teor_pct": 0.8, "massa_especifica": 1080},
+        {"nome": "Retardador", "teor_pct": 0.3, "massa_especifica": 1200}]}
+    r = cliente.post("/traco", json=req)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    mag = d["consumo_aglomerante_kg_m3"]
+    assert [a["nome"] for a in d["aditivos"]] == ["Superplastificante", "Retardador"]
+    assert abs(d["aditivos"][0]["consumo_kg_m3"] - 0.008 * mag) < 0.01
+    assert abs(d["aditivo_kg_m3"] - 0.011 * mag) < 0.02
+    assert abs(d["volumes_m3"]["aditivo"] - mag * (0.008 / 1080 + 0.003 / 1200)) < 1e-4
+    assert abs(sum(d["volumes_m3"].values()) - 1) < 1e-3
+
+
+def test_aditivo_unico_continua_igual():
+    novo = json.loads(json.dumps(EXEMPLO))
+    novo["dosagem"].pop("teor_aditivo_pct")
+    novo["dosagem"]["aditivos"] = [{"nome": "Aditivo", "teor_pct": 0.8}]
+    a, b = (cliente.post("/traco", json=x).json() for x in (EXEMPLO, novo))
+    assert a["materiais"] == b["materiais"] and a["aditivos"] == b["aditivos"]
+    novo["dosagem"]["teor_aditivo_pct"] = 0.5
+    assert cliente.post("/traco", json=novo).status_code == 422
+
+
+def test_ips_baixo_avisa():
+    req = json.loads(json.dumps(_exemplo_blaine()))
+    req["dosagem"]["relacao_agua_aglomerante"] = 0.25
+    req["substituicoes"] = [{"material": "Sílica ativa", "teor_pct": 15}]
+    d = cliente.post("/traco", json=req).json()
+    assert d["reologia"]["ips_um"] < 0.10
+    assert any("IPS" in a for a in d["avisos"])

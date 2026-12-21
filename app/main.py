@@ -36,7 +36,7 @@ from .esquemas import (
 
 app = FastAPI(
     title="API de Dosagem de Concreto — Andreasen & Andersen Modificado",
-    version="1.3.0",
+    version="1.4.0",
     description=(
         "Otimiza as proporções dos materiais para aproximar a granulometria da mistura "
         "à curva de Andreasen modificada (Funk & Dinger) e calcula o consumo por m³."
@@ -50,6 +50,9 @@ class ErroCalculo(Exception):
 
 # Menor Dmin automático (µm) quando a curva do material é estimada, e não de ensaio
 DMIN_CURVA_ESTIMADA_UM = 0.1
+
+# No teor ótimo, desvios até 0,5 % acima do menor contam como empate (o R² só muda na 4ª casa)
+TOLERANCIA_EMPATE = 1.005
 
 
 # --------------------------------------------------------------------------- núcleo
@@ -138,8 +141,7 @@ def _resolver(mats, grade, matriz, dmin, dmax, q, dosagem: ParametrosDosagem, so
             np.array([m.eh_aglomerante for m in mats], dtype=float),
             dosagem.relacao_agua_aglomerante,
             dosagem.teor_ar_pct,
-            dosagem.teor_aditivo_pct,
-            dosagem.massa_especifica_aditivo,
+            *dosagem.aditivo_equivalente(),
         )
     except (ValueError, RuntimeError) as e:
         raise ErroCalculo(str(e))
@@ -219,6 +221,34 @@ def _fixar_teores(mats, substituicoes: list[ItemSubstituicao], mascara) -> tuple
         raise ErroCalculo("Deixe ao menos um aglomerante (o cimento) sem teor fixo de substituição.")
     livres = {"fracao_min_pct": 0.0, "fracao_max_pct": 100.0}
     return [m.model_copy(update=livres) if m.nome in pedidos else m for m in mats], np.array(linhas)
+
+
+def _fixar_otimos(req: RequisicaoTraco, exceto: str | None = None):
+    """
+    Troca cada adição com otimizar = true pelo seu teor ótimo já calculado.
+    Com mais de uma, resolve na ordem da lista: as anteriores já fixas e as seguintes livres.
+    Devolve (substituições só com teores fixos, resumo dos ótimos, avisos).
+    """
+    fixas = [s for s in req.substituicoes if not s.otimizar and s.material != exceto]
+    resumo, avisos = [], []
+    comum = {k: getattr(req, k) for k in ("materiais", "curva", "dosagem", "norma", "bombeamento")}
+    for s in req.substituicoes:
+        if not s.otimizar or s.material == exceto:
+            continue
+        # model_construct: validar de novo marcaria as curvas estimadas como "ensaio"
+        o = substituicao_otima(RequisicaoSubstituicaoOtima.model_construct(
+            **comum, substituicoes=fixas, material=s.material, base=s.base,
+            teor_max_pct=s.teor_max_pct, passo_pct=max(min(1.0, s.teor_max_pct / 10), s.teor_max_pct / 60)))
+        fixas = [*fixas, ItemSubstituicao(material=s.material, base=s.base, teor_pct=o.teor_otimo_pct)]
+        no_limite = o.faixa_otima_pct[1] >= o.resultados[-1].teor_pct
+        resumo.append({"material": s.material, "base": s.base, "teor_pct": o.teor_otimo_pct,
+                       "faixa_pct": o.faixa_otima_pct, "no_limite": no_limite})
+        if no_limite:
+            avisos.append(f"{s.material}: o teor ótimo chegou ao máximo permitido na busca "
+                          f"({_br(s.teor_max_pct)} %). Um teor maior ainda poderia ajustar melhor à curva.")
+        if o.teor_otimo_pct == 0:
+            avisos.append(f"{s.material}: o teor ótimo deu 0 %, então a adição ficou fora do traço.")
+    return fixas, resumo, avisos
 
 
 def _teores(mats, massas, volumes, mascara) -> list[dict]:
@@ -306,11 +336,12 @@ def curva_alvo(req: RequisicaoCurva):
 def calcular_traco(req: RequisicaoTraco):
     """Otimiza o empacotamento e devolve o traço por m³."""
     mats, d = req.materiais, req.dosagem
+    fixas, otimos, av_otimos = _fixar_otimos(req)
     try:
         dmin, dmax, grade, matriz, avisos = _preparar(mats, req.curva)
         mascara, av_cim = _mascara_nbr(mats)
-        avisos += av_cim
-        mats, igualdades = _fixar_teores(mats, req.substituicoes, mascara)
+        avisos += av_cim + av_otimos
+        mats, igualdades = _fixar_teores(mats, fixas, mascara)
         (alvo, fracoes, mistura, ajuste, dos), aviso_norma, info_consumo = _resolver_com_norma(
             mats, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara, igualdades)
     except ErroCalculo as e:
@@ -334,6 +365,9 @@ def calcular_traco(req: RequisicaoTraco):
     for nome, chave in (("IPS", "ips_um"), ("MPT", "mpt_um")):
         if fresco[chave] is not None and fresco[chave] <= 0:
             avisos.append(f"{nome} negativo: a água/pasta não preenche os vazios entre as partículas; a mistura não flui.")
+    if fresco["ips_um"] is not None and 0 < fresco["ips_um"] < reologia.IPS_CONFORTO_UM:
+        avisos.append(f"IPS de {_br(fresco['ips_um'])} µm: pouca água para separar os finos. A literatura sugere no mínimo "
+                      "0,04 a 0,10 µm. Reduza a adição mais fina ou aumente a relação a/ag.")
     if ajuste["r2"] < 0.95:
         avisos.append(
             f"Ajuste fraco (R² = {ajuste['r2']:.3f}). Os materiais disponíveis não cobrem bem a curva; "
@@ -353,6 +387,9 @@ def calcular_traco(req: RequisicaoTraco):
         ],
         agua_kg_m3=round(dos["agua_kg"], 1),
         aditivo_kg_m3=round(dos["aditivo_kg"], 2),
+        aditivos=[{"nome": a.nome, "teor_pct": a.teor_pct, "consumo_kg_m3": round(a.teor_pct / 100 * m_ag, 2),
+                   "volume_l_m3": round(a.teor_pct / 100 * m_ag / a.massa_especifica * 1000, 2)}
+                  for a in d.lista_aditivos()],
         consumo_aglomerante_kg_m3=round(m_ag, 1),
         massa_especifica_fresco_kg_m3=round(dos["massa_especifica_fresco_kg_m3"], 1),
         volumes_m3={
@@ -368,6 +405,7 @@ def calcular_traco(req: RequisicaoTraco):
         relacao_agua_aglomerante_nbr=round(dos["agua_kg"] / m_cim, 3) if m_cim > 0 else 0.0,
         nbr12655=verif,
         reologia=fresco,
+        teores_otimos=otimos,
         teores_adicoes=_teores(mats, dos["massas_kg"],
                                dos["massas_kg"] / np.array([m.massa_especifica for m in mats]), mascara),
         bombeamento=verif_bomb,
@@ -388,11 +426,12 @@ def varredura_q(req: RequisicaoVarreduraQ):
         raise HTTPException(422, "Faixa muito grande: no máximo 100 valores de q por varredura.")
 
     mats, d = req.materiais, req.dosagem
+    fixas, otimos, av_otimos = _fixar_otimos(req)
     try:
         dmin, dmax, grade, matriz, avisos = _preparar(mats, req.curva)
         mascara, av_cim = _mascara_nbr(mats)
-        avisos += av_cim
-        mats, igualdades = _fixar_teores(mats, req.substituicoes, mascara)
+        avisos += av_cim + av_otimos
+        mats, igualdades = _fixar_teores(mats, fixas, mascara)
     except ErroCalculo as e:
         raise HTTPException(422, str(e))
 
@@ -475,6 +514,9 @@ def varredura_q(req: RequisicaoVarreduraQ):
         else:
             obs.insert(0, "Nenhum q da faixa atende às recomendações de bombeamento. Calcule o traço para ver o que falta.")
 
+    for o in otimos:
+        obs.append(f"{o['material']}: teor fixo de {_br(o['teor_pct'])} % em {o['base']}, o ótimo para q = {_br(req.curva.q)}.")
+
     return RespostaVarreduraQ(
         parametros={"q_min": req.q_min, "q_max": req.q_max, "passo": req.passo,
                     "dmin_um": dmin, "dmax_um": dmax, **d.model_dump()},
@@ -496,10 +538,12 @@ def sensibilidade(req: RequisicaoSensibilidade):
     mats, d = req.materiais, req.dosagem
     estimados = [i for i, m in enumerate(mats) if m.origem_curva != "ensaio"]
     mascara, avisos = _mascara_nbr(mats)
+    fixas, otimos, av_otimos = _fixar_otimos(req)
+    avisos += av_otimos
 
     def calcular(lista, material, cenario):
         dmin, dmax, grade, matriz, _ = _preparar(lista, req.curva)
-        lista, igualdades = _fixar_teores(lista, req.substituicoes, mascara)
+        lista, igualdades = _fixar_teores(lista, fixas, mascara)
         (alvo, fracoes, mistura, ajuste, dos), _, _ = _resolver_com_norma(
             lista, grade, matriz, dmin, dmax, req.curva.q, d, req.norma, mascara, igualdades)
         return CenarioSensibilidade(
@@ -559,11 +603,15 @@ def sensibilidade(req: RequisicaoSensibilidade):
 @app.post("/traco/substituicao-otima", response_model=RespostaSubstituicaoOtima)
 def substituicao_otima(req: RequisicaoSubstituicaoOtima):
     """
-    Testa vários teores de uma adição no lugar do cimento e aponta o de maior índice:
+    Testa vários teores de uma adição no lugar do cimento e aponta o ótimo.
 
-        índice = p_emp · (menor desvio / desvio) + p_ips · (IPS / maior IPS) + p_mpt · (MPT / maior MPT)
+    criterio = "empacotamento" (padrão): o teor de menor desvio em relação à curva. Entre os
+    que ficam a até 0,5 % desse desvio, vence o de maior MPT e, se ainda empatar, o de maior IPS.
 
-    O índice é um critério deste projeto, não de norma. Ele não considera resistência,
+    criterio = "pesos": o teor de maior índice
+        p_emp · (menor desvio / desvio) + p_ips · (IPS / maior IPS) + p_mpt · (MPT / maior MPT)
+
+    Os dois são critérios deste projeto, não de norma. Nenhum considera resistência,
     atividade pozolânica, calor ou durabilidade.
     """
     if req.teor_min_pct >= req.teor_max_pct:
@@ -573,7 +621,7 @@ def substituicao_otima(req: RequisicaoSubstituicaoOtima):
         raise HTTPException(422, "Use entre 2 e 61 teores: ajuste a faixa ou o passo.")
 
     mats, d = req.materiais, req.dosagem
-    outros = [s for s in req.substituicoes if s.material != req.material]
+    outros, _, _ = _fixar_otimos(req, exceto=req.material)
     itens, falhas = [], []
     try:
         dmin, dmax, grade, matriz, avisos = _preparar(mats, req.curva)
@@ -615,7 +663,8 @@ def substituicao_otima(req: RequisicaoSubstituicaoOtima):
     if falhas:
         avisos.append(f"Teores sem solução ({', '.join(f'{_br(t)} %' for t, _ in falhas)}): {falhas[0][1]}")
 
-    pesos = req.pesos.model_dump()
+    por_empacotamento = req.criterio == "empacotamento"
+    pesos = {"empacotamento": 1.0, "ips": 0.0, "mpt": 0.0} if por_empacotamento else req.pesos.model_dump()
     total = sum(pesos.values())
     pesos = {k: v / total for k, v in pesos.items()}
     desvio_min = max(min(i.desvio_rms_pp for i in itens), 0.001)
@@ -630,18 +679,26 @@ def substituicao_otima(req: RequisicaoSubstituicaoOtima):
                          + pesos["ips"] * razao(i.ips_um, ips_max) + pesos["mpt"] * razao(i.mpt_um, mpt_max), 4)
 
     # quando há verificações ligadas, só concorrem os teores que as atendem (se houver algum)
-    aptos = [i for i in itens if i.situacao_bombeamento != "fora" and i.atende_nbr12655 is not False]
+    # e os que têm água para separar os finos
+    aptos = [i for i in itens if i.situacao_bombeamento != "fora" and i.atende_nbr12655 is not False
+             and (i.ips_um is None or i.ips_um >= reologia.IPS_MINIMO_UM)]
     obs = []
     if not aptos:
-        obs.append("Nenhum teor atende a todas as verificações ligadas (bombeamento/NBR 12655); "
+        obs.append("Nenhum teor atende a todas as verificações (bombeamento, NBR 12655 e IPS mínimo); "
                    "o ótimo abaixo compara os teores mesmo assim.")
     elif len(aptos) < len(itens):
-        obs.append("Teores que não atendem ao bombeamento ou à NBR 12655 ficaram fora da escolha do ótimo.")
+        obs.append("Teores que não atendem ao bombeamento, à NBR 12655 ou ao IPS mínimo ficaram fora da escolha do ótimo.")
     aptos = aptos or itens
-    otimo = max(aptos, key=lambda i: i.indice)
+    if por_empacotamento:
+        limite = min(i.desvio_rms_pp for i in aptos) * TOLERANCIA_EMPATE
+        empatados = [i for i in aptos if i.desvio_rms_pp <= limite]
+        otimo = max(empatados, key=lambda i: (i.mpt_um or 0, i.ips_um or 0))
+        bom = [i in empatados for i in itens]
+    else:
+        otimo = max(aptos, key=lambda i: i.indice)
+        bom = [i in aptos and i.indice >= otimo.indice - 0.01 for i in itens]
     # faixa contígua em torno do ótimo
     k = k0 = k1 = itens.index(otimo)
-    bom = [i in aptos and i.indice >= otimo.indice - 0.01 for i in itens]
     while k0 > 0 and bom[k0 - 1]:
         k0 -= 1
     while k1 < len(itens) - 1 and bom[k1 + 1]:
@@ -651,22 +708,24 @@ def substituicao_otima(req: RequisicaoSubstituicaoOtima):
                   f"({_br(otimo.teor_massa_pct)} % em massa, {_br(otimo.teor_volume_pct)} % em volume).")
     if itens[k0].teor_pct != itens[k1].teor_pct:
         obs.append(f"Entre {_br(itens[k0].teor_pct)} % e {_br(itens[k1].teor_pct)} % o resultado é praticamente o mesmo.")
-    if k == len(itens) - 1:
-        obs.append("O ótimo caiu no maior teor testado: a tendência é de melhora até lá, e quem limita é a faixa escolhida.")
+    if por_empacotamento and len(empatados) > 1:
+        obs.append("Entre teores com o mesmo ajuste à curva, foi escolhido o de maior MPT (mistura mais fluida).")
+    if k1 == len(itens) - 1:
+        obs.append("O ótimo chegou ao maior teor testado: quem limita é a faixa escolhida, e não o empacotamento.")
     elif otimo.teor_pct == 0:
-        obs.append("Por estes critérios, a adição não melhora a mistura. Ela ainda pode valer por resistência ou durabilidade.")
-    obs.append("O cálculo só considera empacotamento, IPS e MPT, com a/ag constante. Resistência, atividade pozolânica e "
+        obs.append("Por este critério, a adição não melhora a mistura. Ela ainda pode valer por resistência ou durabilidade.")
+    obs.append("O cálculo mantém a relação a/ag constante. Resistência, atividade pozolânica e "
                "demanda de aditivo precisam ser conferidas na betonada experimental.")
 
     por_criterio = {"empacotamento": min(itens, key=lambda i: i.desvio_rms_pp).teor_pct,
                     "ips": max(itens, key=lambda i: i.ips_um or 0).teor_pct if ips_max > 0 else None,
                     "mpt": max(itens, key=lambda i: i.mpt_um or 0).teor_pct if mpt_max > 0 else None}
-    if len({t for t in por_criterio.values() if t is not None}) > 1:
+    if not por_empacotamento and len({t for t in por_criterio.values() if t is not None}) > 1:
         obs.append("Os critérios apontam teores diferentes (" + ", ".join(
             f"{n}: {_br(por_criterio[c])} %" for n, c in (("empacotamento", "empacotamento"), ("IPS", "ips"), ("MPT", "mpt"))
             if por_criterio[c] is not None) + "), então o ótimo depende dos pesos escolhidos.")
     return RespostaSubstituicaoOtima(
-        material=req.material, base=req.base, pesos={k: round(v, 3) for k, v in pesos.items()},
+        material=req.material, base=req.base, criterio=req.criterio, pesos={k: round(v, 3) for k, v in pesos.items()},
         teor_otimo_pct=otimo.teor_pct, faixa_otima_pct=[itens[k0].teor_pct, itens[k1].teor_pct],
         otimos_por_criterio=por_criterio, resultados=itens, observacoes=obs, avisos=avisos,
     )
